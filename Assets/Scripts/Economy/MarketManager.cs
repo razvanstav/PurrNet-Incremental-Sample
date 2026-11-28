@@ -18,6 +18,7 @@ namespace ProgressiveSample
         private float _cycleTimer = CycleDurationSeconds;
         private ResourceType _boomResource = ResourceType.Wood;
         private float _boomMultiplier = 1.85f;
+        private int _lastUnlockedCount = 1;
         private bool _initialized;
 
         public ResourceType CurrentBoomResource => _boomResource;
@@ -56,9 +57,20 @@ namespace ProgressiveSample
 
         private void Update()
         {
+            int unlockedNow = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
             if (!_initialized)
             {
+                _lastUnlockedCount = unlockedNow;
                 RollNextWave(notifyToast: false);
+                return;
+            }
+
+            // Immediately refresh market when player unlocks a new Ring (or loads a save with higher PiercingTier)
+            if (unlockedNow != _lastUnlockedCount)
+            {
+                bool upgraded = unlockedNow > _lastUnlockedCount;
+                _lastUnlockedCount = unlockedNow;
+                RollNextWave(notifyToast: upgraded);
                 return;
             }
 
@@ -83,6 +95,7 @@ namespace ProgressiveSample
             _cycleTimer = CycleDurationSeconds;
 
             int unlockedCount = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
+            _lastUnlockedCount = unlockedCount;
 
             // Pick a booming resource among unlocked rings (avoid repeating if multiple rings are unlocked)
             int chosenIdx = Random.Range(0, unlockedCount);

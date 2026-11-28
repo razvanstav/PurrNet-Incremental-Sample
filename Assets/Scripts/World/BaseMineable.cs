@@ -29,29 +29,41 @@ namespace ProgressiveSample
         [SerializeField] private List<AudioClip> _hitSounds;
 
         private SyncVar<int> _health = new(ownerAuth: true);
+        private int _localHealth;
         private readonly List<Material> _materials = new();
         private readonly List<Color> _originalColors = new();
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         private static Loot _cachedDefaultLootPrefab;
+        private static List<AudioClip> _cachedDefaultHitSounds;
         private bool _isDead;
         private bool _materialsCached;
 
         public static Loot DefaultLootPrefab => _cachedDefaultLootPrefab;
         public Loot dropPrefab => _dropPrefab;
+        public List<AudioClip> hitSounds => _hitSounds;
         public ResourceType resourceType => _resourceType;
         public int maxHealth => _maxHealth;
-        public int currentHealth => _health.value;
+        public int currentHealth => isSpawned ? _health.value : _localHealth;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
         {
             _cachedDefaultLootPrefab = null;
+            _cachedDefaultHitSounds = null;
+        }
+
+        public static void RegisterDefaultTemplates(Loot lootPrefab, List<AudioClip> hitSounds)
+        {
+            if (lootPrefab != null && _cachedDefaultLootPrefab == null)
+                _cachedDefaultLootPrefab = lootPrefab;
+            if (hitSounds != null && hitSounds.Count > 0 && (_cachedDefaultHitSounds == null || _cachedDefaultHitSounds.Count == 0))
+                _cachedDefaultHitSounds = new List<AudioClip>(hitSounds);
         }
 
         private void Awake()
         {
-            if (_dropPrefab != null && _cachedDefaultLootPrefab == null)
-                _cachedDefaultLootPrefab = _dropPrefab;
+            RegisterDefaultTemplates(_dropPrefab, _hitSounds);
+            _localHealth = _maxHealth;
 
             if (_renderers == null || _renderers.Length == 0)
                 _renderers = GetComponentsInChildren<Renderer>();
@@ -63,6 +75,7 @@ namespace ProgressiveSample
         {
             base.OnSpawned();
             _isDead = false;
+            _localHealth = _maxHealth;
             if (isServer)
                 _health.value = _maxHealth;
         }
@@ -71,6 +84,7 @@ namespace ProgressiveSample
         {
             base.OnPoolReset();
             _isDead = false;
+            _localHealth = _maxHealth;
             transform.TweenKill();
             RestoreMaterialColors();
             if (isServer)
@@ -96,6 +110,7 @@ namespace ProgressiveSample
             _isDead = false;
             _resourceType = type;
             _maxHealth = Mathf.Max(1, maxHp);
+            _localHealth = _maxHealth;
             _requiredPiercingTier = Mathf.Max(1, piercingTier);
             _yieldMultiplier = Math.Max(0.1, yieldMult);
             if (dropTemplate != null)
@@ -103,7 +118,12 @@ namespace ProgressiveSample
             else if (_dropPrefab == null)
                 _dropPrefab = _cachedDefaultLootPrefab;
 
-            _health.value = _maxHealth;
+            if ((_hitSounds == null || _hitSounds.Count == 0) && _cachedDefaultHitSounds != null)
+                _hitSounds = new List<AudioClip>(_cachedDefaultHitSounds);
+
+            if (isSpawned && isServer)
+                _health.value = _maxHealth;
+
             _renderers = GetComponentsInChildren<Renderer>();
             CacheMaterials(forceRebuild: true);
         }
@@ -203,10 +223,20 @@ namespace ProgressiveSample
                     0.65f);
             }
 
-            _health.value -= effectiveDamage;
-
-            if (_health.value <= 0)
-                Die();
+            if (isSpawned)
+            {
+                _health.value -= effectiveDamage;
+                if (_health.value <= 0)
+                    Die();
+            }
+            else
+            {
+                // Procedural Ring 2-6 nodes are local/non-networked; track HP locally so PurrNet SyncVar never blocks writes
+                _localHealth -= effectiveDamage;
+                PlayHitFeedback();
+                if (_localHealth <= 0)
+                    Die();
+            }
         }
 
         [ContextMenu("Instant die"), PurrButton]

@@ -85,6 +85,7 @@ namespace ProgressiveSample
                     if (prefab.TryGetComponent<BaseMineable>(out var mineable) && mineable.dropPrefab != null)
                     {
                         _defaultLootPrefab = mineable.dropPrefab;
+                        BaseMineable.RegisterDefaultTemplates(mineable.dropPrefab, mineable.hitSounds);
                         return;
                     }
                 }

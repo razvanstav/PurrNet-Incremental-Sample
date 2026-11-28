@@ -15,6 +15,8 @@ namespace ProgressiveSample
         private Renderer[] _renderers;
         private MeshFilter[] _meshFilters;
         private Mesh[] _originalMeshes;
+        private Vector3[] _originalMeshScales;
+        private Vector3[] _originalMeshLocalPositions;
         private readonly System.Collections.Generic.List<Material> _instancedMaterials = new();
         private readonly System.Collections.Generic.List<Color> _originalAlbedos = new();
         private readonly System.Collections.Generic.List<Texture> _originalBaseMaps = new();
@@ -40,8 +42,15 @@ namespace ProgressiveSample
             _renderers = GetComponentsInChildren<Renderer>(true);
             _meshFilters = GetComponentsInChildren<MeshFilter>(true);
             _originalMeshes = new Mesh[_meshFilters.Length];
+            _originalMeshScales = new Vector3[_meshFilters.Length];
+            _originalMeshLocalPositions = new Vector3[_meshFilters.Length];
             for (int i = 0; i < _meshFilters.Length; i++)
-                _originalMeshes[i] = _meshFilters[i] != null ? _meshFilters[i].sharedMesh : null;
+            {
+                var mf = _meshFilters[i];
+                _originalMeshes[i] = mf != null ? mf.sharedMesh : null;
+                _originalMeshScales[i] = mf != null ? mf.transform.localScale : Vector3.one;
+                _originalMeshLocalPositions[i] = mf != null ? mf.transform.localPosition : Vector3.zero;
+            }
             CacheInstancedMaterials();
         }
 
@@ -136,7 +145,21 @@ namespace ProgressiveSample
                 {
                     var mf = _meshFilters[i];
                     if (mf == null) continue;
-                    mf.sharedMesh = overrideMesh != null ? overrideMesh : _originalMeshes[i];
+                    if (overrideMesh != null)
+                    {
+                        mf.sharedMesh = overrideMesh;
+                        // Undo Loot-Tree's squashed Z=0.5 log scale & Y=-0.201 offset so nuggets/coins/crystals look symmetrical
+                        mf.transform.localPosition = Vector3.zero;
+                        mf.transform.localScale = _resourceType == ResourceType.Gold
+                            ? Vector3.one * 1.15f
+                            : Vector3.one * 0.88f;
+                    }
+                    else
+                    {
+                        mf.sharedMesh = _originalMeshes[i];
+                        mf.transform.localPosition = _originalMeshLocalPositions[i];
+                        mf.transform.localScale = _originalMeshScales[i];
+                    }
                 }
             }
 

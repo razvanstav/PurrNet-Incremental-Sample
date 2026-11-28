@@ -41,6 +41,7 @@ namespace ProgressiveSample
         private Material _laserMat;
 
         private const float CruiseHeight = 3.1f;
+        private static readonly Collider[] SnapOverlapBuffer = new Collider[24];
 
         private float SpeedMult => Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier);
         private float FlightSpeed => 9.5f * SpeedMult;
@@ -175,21 +176,7 @@ namespace ProgressiveSample
             _cargoAmount = 0.0;
 
             int maxAllowedRing = DroneFleetManager.GetEffectiveMaxRing();
-            int chosenRingIdx = maxAllowedRing - 1;
-
-            // Prioritize active Market Boom resource when unlocked for drones!
-            if (MarketManager.Instance != null)
-            {
-                int boomRingIdx = (int)MarketManager.Instance.CurrentBoomResource;
-                if (boomRingIdx < maxAllowedRing && (_droneIndex % 2 == 0 || Random.value < 0.70f))
-                {
-                    chosenRingIdx = boomRingIdx;
-                }
-            }
-            else if (maxAllowedRing > 1 && Random.value < 0.25f)
-            {
-                chosenRingIdx = maxAllowedRing - 2;
-            }
+            int chosenRingIdx = PickMostProfitableRingIndex(maxAllowedRing);
 
             var ring = BiomeRingCatalog.GetByIndex(chosenRingIdx);
             _targetResource = ring.ResourceType;
@@ -210,17 +197,42 @@ namespace ProgressiveSample
             _state = DroneState.MovingToTarget;
         }
 
+        private int PickMostProfitableRingIndex(int maxAllowedRing)
+        {
+            int bestIdx = maxAllowedRing - 1;
+            double bestScore = -1.0;
+            var econ = EconomyManager.Instance;
+            double speed = Math.Max(1.0, FlightSpeed);
+
+            for (int i = 0; i < maxAllowedRing; i++)
+            {
+                var r = BiomeRingCatalog.GetByIndex(i);
+                var res = ResourceCatalog.Get(r.ResourceType);
+                double marketMult = econ != null ? econ.GetMarketMultiplier(r.ResourceType) : 1.0;
+                double avgDist = Math.Max(15.0, r.InnerRadius + 14.0);
+                double tripSec = (2.0 * avgDist / speed) + MineDuration;
+                double expectedCrPerSec = (res.BaseValueCr * r.YieldMultiplier * marketMult) / Math.Max(1.0, tripSec);
+
+                if (expectedCrPerSec > bestScore)
+                {
+                    bestScore = expectedCrPerSec;
+                    bestIdx = i;
+                }
+            }
+
+            return bestIdx;
+        }
+
         private static void TrySnapToNearbyNode(ResourceType type, ref Vector3 candidatePos)
         {
             int resourceLayer = ProceduralNodeFactory.ResolveResourceLayer();
             int mask = 1 << resourceLayer;
-            var hits = Physics.OverlapSphere(candidatePos, 18f, mask);
-            if (hits == null || hits.Length == 0) return;
-
-            for (int i = 0; i < hits.Length; i++)
+            int count = Physics.OverlapSphereNonAlloc(candidatePos, 18f, SnapOverlapBuffer, mask);
+            for (int i = 0; i < count; i++)
             {
-                if (hits[i] != null &&
-                    hits[i].TryGetComponent<BaseMineable>(out var mineable) &&
+                var hit = SnapOverlapBuffer[i];
+                if (hit != null &&
+                    hit.TryGetComponent<BaseMineable>(out var mineable) &&
                     mineable.resourceType == type)
                 {
                     candidatePos = mineable.transform.position;

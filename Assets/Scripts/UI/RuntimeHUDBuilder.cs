@@ -333,13 +333,14 @@ namespace ProgressiveSample
                 int secLeft = Mathf.CeilToInt(market.SecondsUntilNextCycle);
 
                 int unlocked = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
+                int startIdx = Mathf.Max(0, unlocked - 3);
                 string rates = "";
-                for (int i = 0; i < unlocked; i++)
+                for (int i = startIdx; i < unlocked; i++)
                 {
                     var rt = (ResourceType)i;
                     var ri = ResourceCatalog.Get(rt);
                     float m = econ.GetMarketMultiplier(rt);
-                    if (i > 0) rates += "  •  ";
+                    if (i > startIdx) rates += "  •  ";
                     rates += $"{ri.ShortNameRO} x{m:F2}";
                 }
 
