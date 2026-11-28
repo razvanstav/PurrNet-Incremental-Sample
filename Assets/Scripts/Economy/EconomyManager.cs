@@ -62,7 +62,7 @@ namespace ProgressiveSample
 
         public bool IsSiloFull => TotalSiloStored >= MaxSiloCapacity - 0.001;
 
-        public double PrestigeGlobalMultiplier => 1.0 + _corporateShares.ToDouble() * 0.10;
+        public double PrestigeGlobalMultiplier => 1.0 + _corporateShares.ToDouble() * ResearchManager.ShareBonusPerAc;
 
         public event Action<BigDouble> OnCreditsChanged;
         public event Action<long> OnResearchTokensChanged;
@@ -103,11 +103,25 @@ namespace ProgressiveSample
 
         public void SetMarketMultiplier(ResourceType type, float mult)
         {
-            _marketMultipliers[Mathf.Clamp((int)type, 0, _marketMultipliers.Length - 1)] = Mathf.Clamp(mult, 0.40f, 3.50f);
+            _marketMultipliers[Mathf.Clamp((int)type, 0, _marketMultipliers.Length - 1)] = Mathf.Clamp(mult, 0.40f, 6.00f);
         }
 
         public double GetSiloAmount(ResourceType type) =>
             _siloAmounts[Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1)];
+
+        public double TryConsumeResourceFromSilo(ResourceType type, double amount)
+        {
+            if (amount <= 0.0) return 0.0;
+            int idx = Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1);
+            double avail = _siloAmounts[idx];
+            if (avail <= 0.0001) return 0.0;
+
+            double taken = Math.Min(avail, amount);
+            _siloAmounts[idx] -= taken;
+            if (_siloAmounts[idx] < 0.0001) _siloAmounts[idx] = 0.0;
+            OnSiloChanged?.Invoke();
+            return taken;
+        }
 
         /// <summary>
         /// Deposits raw resource units into the Shredder Silo.
@@ -148,7 +162,8 @@ namespace ProgressiveSample
             out BigDouble totalEarned,
             out bool triggeredCrit,
             out int researchGained,
-            out ResourceType dominantType)
+            out ResourceType dominantType,
+            float jcDropChanceOnCrit = 0.12f)
         {
             totalEarned = BigDouble.Zero;
             triggeredCrit = false;
@@ -196,7 +211,7 @@ namespace ProgressiveSample
             {
                 triggeredCrit = true;
                 totalEarned *= critMultiplier;
-                if (UnityEngine.Random.value < 0.12f)
+                if (UnityEngine.Random.value < jcDropChanceOnCrit)
                     researchGained = 1;
             }
 
@@ -257,6 +272,24 @@ namespace ProgressiveSample
             _researchTokens -= cost;
             OnResearchTokensChanged?.Invoke(_researchTokens);
             return true;
+        }
+
+        public void AddCorporateShares(BigDouble amount)
+        {
+            if (amount <= BigDouble.Zero) return;
+            _corporateShares += amount;
+        }
+
+        public void ResetRunForPrestige()
+        {
+            _credits = BigDouble.Zero;
+            _totalCreditsRun = BigDouble.Zero;
+            Array.Clear(_siloAmounts, 0, _siloAmounts.Length);
+            _incomeWindow.Clear();
+            _cachedCreditsPerSec = BigDouble.Zero;
+
+            OnCreditsChanged?.Invoke(_credits);
+            OnSiloChanged?.Invoke();
         }
 
         private void RecalculateRollingRate()

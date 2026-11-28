@@ -258,17 +258,21 @@ namespace ProgressiveSample
         private void HandleOverclockInputAndHeat()
         {
             var kb = Keyboard.current;
-            bool shopOpen = InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen;
+            bool shopOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
+                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen);
             if (!shopOpen && kb != null && kb.fKey.wasPressedThisFrame)
             {
                 ToggleOverclock();
             }
 
             float dt = Time.deltaTime;
+            float heatRateMult = ResearchManager.OverclockHeatRateMult;
+            float coolRateMult = ResearchManager.OverclockCoolRateMult;
+
             if (_overheated)
             {
                 _overclockActive = false;
-                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 0f, 0.22f * dt);
+                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 0f, 0.22f * coolRateMult * dt);
                 if (_heatNormalized <= 0.01f)
                 {
                     _heatNormalized = 0f;
@@ -277,7 +281,7 @@ namespace ProgressiveSample
             }
             else if (_overclockActive)
             {
-                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 1f, 0.135f * dt);
+                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 1f, 0.135f * heatRateMult * dt);
                 if (_heatNormalized >= 1f)
                 {
                     _overheated = true;
@@ -292,7 +296,7 @@ namespace ProgressiveSample
             }
             else if (_heatNormalized > 0f)
             {
-                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 0f, 0.14f * dt);
+                _heatNormalized = Mathf.MoveTowards(_heatNormalized, 0f, 0.14f * coolRateMult * dt);
             }
         }
 
@@ -323,11 +327,12 @@ namespace ProgressiveSample
                 unitsToProcess,
                 PlayerUpgrades.ShredValueMultiplier,
                 critChance,
-                5.0,
+                ResearchManager.CritDamageMultiplier,
                 out BigDouble earned,
                 out bool isCrit,
                 out int jcGained,
-                out ResourceType dominantType);
+                out ResourceType dominantType,
+                ResearchManager.JcDropChanceOnCrit);
 
             if (consumed <= 0.0) return;
 

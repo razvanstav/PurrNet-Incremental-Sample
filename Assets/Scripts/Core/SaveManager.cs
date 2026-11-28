@@ -16,7 +16,7 @@ namespace ProgressiveSample
     [Serializable]
     public class GameSaveData
     {
-        public int version = 1;
+        public int version = 2;
         public long lastSaveUnixSeconds;
         public BigDouble credits;
         public BigDouble totalCreditsRun;
@@ -27,6 +27,9 @@ namespace ProgressiveSample
         public BigDouble totalItemsShredded;
         public double[] siloAmounts = new double[ResourceCatalog.ResourceCount];
         public List<SavedNodeLevel> upgradeLevels = new();
+        public List<SavedNodeLevel> researchLevels = new();
+        public int prestigeCount;
+        public long totalAlloysCrafted;
     }
 
     /// <summary>
@@ -44,6 +47,7 @@ namespace ProgressiveSample
         private bool _loaded;
         private PlayerUpgrades _boundUpgrades;
         private readonly List<SavedNodeLevel> _lastKnownUpgradeLevels = new();
+        private readonly List<SavedNodeLevel> _lastKnownResearchLevels = new();
         private BigDouble _pendingOfflineCredits = BigDouble.Zero;
         private double _pendingOfflineSeconds;
 
@@ -174,6 +178,20 @@ namespace ProgressiveSample
                     _lastKnownUpgradeLevels.AddRange(data.upgradeLevels);
                 }
 
+                if (data.researchLevels != null)
+                {
+                    _lastKnownResearchLevels.Clear();
+                    _lastKnownResearchLevels.AddRange(data.researchLevels);
+                    if (ResearchManager.Instance != null)
+                        ResearchManager.Instance.ApplySavedLevels(data.researchLevels);
+                }
+
+                if (PrestigeManager.Instance != null)
+                    PrestigeManager.Instance.LoadState(data.prestigeCount);
+
+                if (AlloyRefineryController.Instance != null)
+                    AlloyRefineryController.Instance.LoadStats(data.totalAlloysCrafted);
+
                 if (upgrades != null && data.upgradeLevels != null)
                 {
                     upgrades.ApplySavedLevels(data.upgradeLevels);
@@ -230,11 +248,12 @@ namespace ProgressiveSample
                 maxProcessable,
                 PlayerUpgrades.ShredValueMultiplier,
                 PlayerUpgrades.ShredCritChance,
-                5.0,
+                ResearchManager.CritDamageMultiplier,
                 out BigDouble earnedFromSilo,
                 out _,
                 out _,
-                out _);
+                out _,
+                ResearchManager.JcDropChanceOnCrit);
 
             if (earnedFromSilo > BigDouble.Zero)
             {
@@ -260,7 +279,7 @@ namespace ProgressiveSample
                 var econ = EconomyManager.Instance;
                 var data = new GameSaveData
                 {
-                    version = 1,
+                    version = 2,
                     lastSaveUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     credits = econ.Credits,
                     totalCreditsRun = econ.TotalCreditsRun,
@@ -269,11 +288,24 @@ namespace ProgressiveSample
                     corporateShares = econ.CorporateShares,
                     coreShards = econ.CoreShards,
                     totalItemsShredded = econ.TotalItemsShredded,
-                    siloAmounts = new double[ResourceCatalog.ResourceCount]
+                    siloAmounts = new double[ResourceCatalog.ResourceCount],
+                    prestigeCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.PrestigeCount : 0,
+                    totalAlloysCrafted = AlloyRefineryController.Instance != null ? AlloyRefineryController.Instance.TotalAlloysCrafted : 0
                 };
 
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     data.siloAmounts[i] = econ.GetSiloAmount((ResourceType)i);
+
+                if (ResearchManager.Instance != null)
+                {
+                    ResearchManager.Instance.CollectSavedLevels(data.researchLevels);
+                    _lastKnownResearchLevels.Clear();
+                    _lastKnownResearchLevels.AddRange(data.researchLevels);
+                }
+                else if (_lastKnownResearchLevels.Count > 0)
+                {
+                    data.researchLevels.AddRange(_lastKnownResearchLevels);
+                }
 
                 PlayerUpgrades upgrades = _boundUpgrades;
                 if (upgrades == null && !PurrNet.InstanceHandler.TryGetInstance(out upgrades))
@@ -317,11 +349,21 @@ namespace ProgressiveSample
             }
 
             _lastKnownUpgradeLevels.Clear();
+            _lastKnownResearchLevels.Clear();
             _pendingOfflineCredits = BigDouble.Zero;
             _pendingOfflineSeconds = 0.0;
 
             if (upgrades != null)
                 upgrades.ResetAllLevels();
+
+            if (ResearchManager.Instance != null)
+                ResearchManager.Instance.ResetAllResearch();
+
+            if (PrestigeManager.Instance != null)
+                PrestigeManager.Instance.ResetState();
+
+            if (AlloyRefineryController.Instance != null)
+                AlloyRefineryController.Instance.ResetStats();
 
             if (MegaShredderController.Instance != null)
                 MegaShredderController.Instance.ResetRuntimeState();

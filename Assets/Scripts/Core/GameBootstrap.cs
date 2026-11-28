@@ -41,12 +41,16 @@ namespace ProgressiveSample
                 var host = new GameObject("[SoloIncrementalSystems]");
                 host.AddComponent<RomanianFontFallbackInstaller>();
                 host.AddComponent<EconomyManager>();
+                host.AddComponent<ResearchManager>();
                 host.AddComponent<MarketManager>();
+                host.AddComponent<AlloyRefineryController>();
+                host.AddComponent<PrestigeManager>();
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
                 host.AddComponent<ProceduralWorldRings>();
                 host.AddComponent<DroneFleetManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
+                host.AddComponent<ResearchAndPrestigeUI>();
             }
 
             // Ensure MegaShredderController is attached to Base and economy bindings are wired

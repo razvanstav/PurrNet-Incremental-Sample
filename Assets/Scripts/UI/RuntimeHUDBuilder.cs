@@ -42,6 +42,8 @@ namespace ProgressiveSample
 
             if (MarketManager.Instance != null)
                 MarketManager.Instance.OnMarketWaveChanged += HandleMarketWaveChanged;
+            if (PrestigeManager.Instance != null)
+                PrestigeManager.Instance.OnPrestigeCompleted += HandlePrestigeCompleted;
         }
 
         private void OnDestroy()
@@ -50,6 +52,14 @@ namespace ProgressiveSample
                 SaveManager.Instance.OnOfflineProgressGranted -= ShowOfflineBanner;
             if (MarketManager.Instance != null)
                 MarketManager.Instance.OnMarketWaveChanged -= HandleMarketWaveChanged;
+            if (PrestigeManager.Instance != null)
+                PrestigeManager.Instance.OnPrestigeCompleted -= HandlePrestigeCompleted;
+        }
+
+        private void HandlePrestigeCompleted(BigDouble sharesGained, int totalPrestiges)
+        {
+            double mult = EconomyManager.Instance != null ? EconomyManager.Instance.PrestigeGlobalMultiplier : 1.0;
+            ShowToast($"FRANCIZĂ #{totalPrestiges} LANSATĂ! <color=#FFD166>+{sharesGained.Format()} AC</color> — Multiplicator global <color=#56F08A>x{mult:F2}</color>!", 5.0f);
         }
 
         private void HandleMarketWaveChanged(ResourceType boomRes, float mult)
@@ -199,7 +209,7 @@ namespace ProgressiveSample
                 new Color(0.06f, 0.08f, 0.12f, 0.80f));
 
             var hintTxt = CreateText(controlsBar.transform, "ControlsHintText",
-                "[WASD] Deplasare  •  [Space / Click-Stânga] Dash  •  [Click-Dreapta] Aspirator\n[F] Overclock Tocător  •  [TAB / E] Terminal Upgrade  •  [F5] Salvează",
+                "[WASD] Deplasare  •  [Space / Click-Stânga] Dash  •  [Click-Dreapta] Aspirator\n[F] Overclock  •  [TAB / E] Upgrade-uri  •  [R] Cercetare & Prestigiu  •  [F5] Salvează",
                 13.5f, TextAlignmentOptions.Center);
             hintTxt.color = new Color(0.84f, 0.90f, 0.98f);
             SetStretch(hintTxt.rectTransform, 10f, 2f, -10f, -2f);
@@ -253,9 +263,12 @@ namespace ProgressiveSample
 
             if (econ != null && _economyRateText != null)
             {
+                string prestigeTag = econ.CorporateShares > BigDouble.Zero
+                    ? $"   •   <color=#FFD166>{econ.CorporateShares.Format()} AC (x{econ.PrestigeGlobalMultiplier:F2})</color>"
+                    : "";
                 _economyRateText.text =
                     $"<color=#56F08A>+{econ.CreditsPerSecond.Format()} Cr/sec</color>   •   Total: {econ.TotalCreditsRun.Format()} Cr\n" +
-                    $"<color=#7DD3FC>Jetoane Cercetare: {econ.ResearchTokens} JC</color>";
+                    $"<color=#7DD3FC>Cercetare: {econ.ResearchTokens} JC</color>{prestigeTag}";
             }
 
             if (econ != null && _siloHeaderText != null && _siloFillImage != null)

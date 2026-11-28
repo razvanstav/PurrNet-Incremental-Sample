@@ -43,7 +43,7 @@ namespace ProgressiveSample
         private const float CruiseHeight = 3.1f;
         private static readonly Collider[] SnapOverlapBuffer = new Collider[24];
 
-        private float SpeedMult => Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier);
+        private float SpeedMult => Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier) * ResearchManager.DroneResearchMultiplier;
         private float FlightSpeed => 9.5f * SpeedMult;
         private float MineDuration => Mathf.Clamp(2.5f / Mathf.Sqrt(SpeedMult), 0.65f, 2.5f);
 

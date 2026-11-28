@@ -114,7 +114,7 @@ namespace ProgressiveSample
 
             if (count <= 0) return 0.0;
 
-            float speedMult = Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier);
+            float speedMult = Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier) * ResearchManager.DroneResearchMultiplier;
             double flightSpeed = 9.5 * speedMult;
             double avgOneWayDist = Math.Max(15.0, ring.InnerRadius + 14.0);
             double mineSec = Math.Clamp(2.5 / Math.Sqrt(speedMult), 0.65, 2.5);

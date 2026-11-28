@@ -103,7 +103,7 @@ namespace ProgressiveSample
                 chosenIdx = (chosenIdx + Random.Range(1, unlockedCount)) % unlockedCount;
 
             _boomResource = (ResourceType)chosenIdx;
-            float rawBoom = Random.Range(1.65f, 2.50f);
+            float rawBoom = Random.Range(1.65f, 2.50f) * ResearchManager.MarketBoomBonusMultiplier;
             _boomMultiplier = Mathf.Round(rawBoom * 20f) / 20f; // Crisp 0.05 increments (e.g. 2.15x)
 
             for (int i = 0; i < ResourceCatalog.ResourceCount; i++)

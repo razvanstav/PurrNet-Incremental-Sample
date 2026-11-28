@@ -87,6 +87,8 @@ namespace ProgressiveSample
         public void Show()
         {
             if (!_panel) return;
+            if (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen)
+                ResearchAndPrestigeUI.Instance.Hide();
             if (PlayerSuck.LocalInstance != null)
                 PlayerSuck.LocalInstance.ForceCancelSuck();
             _openedFrame = Time.frameCount;
@@ -100,7 +102,8 @@ namespace ProgressiveSample
         {
             if (!_panel) return;
             _panel.SetActive(false);
-            if (InputManager.Instance != null)
+            bool otherModalOpen = ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen;
+            if (!otherModalOpen && InputManager.Instance != null)
                 InputManager.Instance.EnableGameControls();
         }
 
