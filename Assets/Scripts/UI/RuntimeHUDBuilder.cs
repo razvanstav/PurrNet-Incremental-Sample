@@ -20,6 +20,8 @@ namespace ProgressiveSample
         private TMP_Text _overclockHeaderText;
         private Image _heatFillImage;
         private TMP_Text _backpackDetailText;
+        private TMP_Text _droneStatusText;
+        private TMP_Text _marketTickerText;
         private TMP_Text _biomeHeaderText;
         private TMP_Text _biomeSubText;
         private GameObject _offlineBanner;
@@ -37,12 +39,24 @@ namespace ProgressiveSample
                 if (SaveManager.Instance.TryConsumePendingOfflineProgress(out BigDouble earned, out double secs))
                     ShowOfflineBanner(earned, secs);
             }
+
+            if (MarketManager.Instance != null)
+                MarketManager.Instance.OnMarketWaveChanged += HandleMarketWaveChanged;
         }
 
         private void OnDestroy()
         {
             if (SaveManager.Instance != null)
                 SaveManager.Instance.OnOfflineProgressGranted -= ShowOfflineBanner;
+            if (MarketManager.Instance != null)
+                MarketManager.Instance.OnMarketWaveChanged -= HandleMarketWaveChanged;
+        }
+
+        private void HandleMarketWaveChanged(ResourceType boomRes, float mult)
+        {
+            var res = ResourceCatalog.Get(boomRes);
+            string hex = ColorUtility.ToHtmlStringRGB(res.PrimaryColor);
+            ShowToast($"BURSĂ GALACTICĂ: Cerere mare pentru <color=#{hex}>{res.ShortNameRO}</color> — <color=#56F08A>x{mult:F2}!</color>", 3.8f);
         }
 
         private void Update()
@@ -116,10 +130,20 @@ namespace ProgressiveSample
                 "+0.00 Cr/sec\nJetoane Cercetare: 0 JC", 16.5f, TextAlignmentOptions.Right);
             SetStretch(_economyRateText.rectTransform, 14f, 8f, -14f, -8f);
 
-            // 2. Top-Left Shredder & Silo Industrial Panel (unoccupied corner!)
+            // 1b. Live Galactic Market Ticker Card (right below Economy Telemetry)
+            var marketCard = CreatePanel(root.transform, "MarketTickerCard",
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-24f, -202f), new Vector2(360f, 66f),
+                new Color(0.08f, 0.12f, 0.18f, 0.86f));
+
+            _marketTickerText = CreateText(marketCard.transform, "MarketTickerText",
+                "BURSĂ: Lemn x1.85 (45s)", 13.5f, TextAlignmentOptions.Right);
+            SetStretch(_marketTickerText.rectTransform, 12f, 5f, -12f, -5f);
+
+            // 2. Top-Left Shredder, Silo & Drone Fleet Industrial Panel
             var shredPanel = CreatePanel(root.transform, "ShredderHUDPanel",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(24f, -24f), new Vector2(380f, 148f),
+                new Vector2(24f, -24f), new Vector2(390f, 174f),
                 new Color(0.08f, 0.11f, 0.16f, 0.88f));
 
             // Silo label + bar
@@ -156,6 +180,17 @@ namespace ProgressiveSample
             bpRt.anchoredPosition = new Vector2(0f, -120f);
             bpRt.sizeDelta = new Vector2(-28f, 22f);
             _backpackDetailText.color = new Color(0.78f, 0.86f, 0.95f);
+
+            // Autonomous Drone Fleet summary
+            _droneStatusText = CreateText(shredPanel.transform, "DroneStatus",
+                "Drone: 0/12  •  Deblochează în Terminal [TAB]", 13.5f, TextAlignmentOptions.Left);
+            var drRt = _droneStatusText.rectTransform;
+            drRt.anchorMin = new Vector2(0f, 1f);
+            drRt.anchorMax = new Vector2(1f, 1f);
+            drRt.pivot = new Vector2(0.5f, 1f);
+            drRt.anchoredPosition = new Vector2(0f, -144f);
+            drRt.sizeDelta = new Vector2(-28f, 22f);
+            _droneStatusText.color = new Color(0.55f, 0.92f, 0.82f);
 
             // 3. Bottom-Right Controls Strip in Romanian (clear of Bottom-Left capacity bar)
             var controlsBar = CreatePanel(root.transform, "ControlsHintBar",
@@ -272,6 +307,45 @@ namespace ProgressiveSample
                     $"Rucsac: {suck.currentCapacity} / {suck.maxCapacity} sloturi ({new BigDouble(suck.TotalCarriedUnits).Format()} resurse)";
 
                 RefreshBiomeTelemetry(suck.transform.position);
+            }
+
+            if (_droneStatusText != null)
+            {
+                int drones = PlayerUpgrades.DroneCount;
+                if (drones <= 0)
+                {
+                    _droneStatusText.text = "<color=#94A3B8>Drone: 0/12  •  Cumpără în Terminal [TAB]</color>";
+                }
+                else
+                {
+                    int maxRing = DroneFleetManager.GetEffectiveMaxRing();
+                    var res = ResourceCatalog.Get(BiomeRingCatalog.GetByIndex(maxRing - 1).ResourceType);
+                    _droneStatusText.text =
+                        $"<color=#56F08A>Drone: {drones}/12 active</color>  •  Radar: Inel {maxRing} ({res.ShortNameRO})";
+                }
+            }
+
+            if (_marketTickerText != null && MarketManager.Instance != null && econ != null)
+            {
+                var market = MarketManager.Instance;
+                var boomInfo = ResourceCatalog.Get(market.CurrentBoomResource);
+                string hex = ColorUtility.ToHtmlStringRGB(boomInfo.PrimaryColor);
+                int secLeft = Mathf.CeilToInt(market.SecondsUntilNextCycle);
+
+                int unlocked = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
+                string rates = "";
+                for (int i = 0; i < unlocked; i++)
+                {
+                    var rt = (ResourceType)i;
+                    var ri = ResourceCatalog.Get(rt);
+                    float m = econ.GetMarketMultiplier(rt);
+                    if (i > 0) rates += "  •  ";
+                    rates += $"{ri.ShortNameRO} x{m:F2}";
+                }
+
+                _marketTickerText.text =
+                    $"<color=#FFD166>BURSĂ BOOM:</color> <color=#{hex}>{boomInfo.ShortNameRO} x{market.CurrentBoomMultiplier:F2}</color> ({secLeft}s)\n" +
+                    $"<size=82%><color=#CBD5E1>{rates}</color></size>";
             }
         }
 

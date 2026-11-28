@@ -34,6 +34,11 @@ namespace ProgressiveSample
         public static float ShredValueMultiplier { get; private set; } = 1f;
         public static float ShredCritChance { get; private set; } = 0.05f;
 
+        // Autonomous Drone Fleet Stats
+        public static int DroneCount { get; private set; } = 0;
+        public static float DroneSpeedMultiplier { get; private set; } = 1f;
+        public static int DroneRingReach { get; private set; } = 1;
+
         public event Action onUpgradesChanged;
 
         public IReadOnlyList<UpgradeDefinition> allDefinitions
@@ -70,6 +75,9 @@ namespace ProgressiveSample
             ShredderBlades = 1f;
             ShredValueMultiplier = 1f;
             ShredCritChance = 0.05f;
+            DroneCount = 0;
+            DroneSpeedMultiplier = 1f;
+            DroneRingReach = 1;
         }
 
         private void Awake()
@@ -228,6 +236,24 @@ namespace ProgressiveSample
                 statBase: 1f, statMult: 1f, statPower: 1.0f,
                 costBase: 250f, costMult: 14.0f, maxLevel: 5, milestoneEvery10: false));
 
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Flotă Drone Recoltoare",
+                UpgradeType.DroneCount,
+                statBase: 0f, statMult: 1f, statPower: 1.0f,
+                costBase: 120f, costMult: 2.35f, maxLevel: 12, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Propulsie & Laser Drone",
+                UpgradeType.DroneSpeed,
+                statBase: 1.0f, statMult: 0.28f, statPower: 1.10f,
+                costBase: 160f, costMult: 1.50f, maxLevel: 30, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Radar Drone (Inele)",
+                UpgradeType.DroneRingReach,
+                statBase: 1f, statMult: 1f, statPower: 1.0f,
+                costBase: 450f, costMult: 10.0f, maxLevel: 5, milestoneEvery10: false));
+
             if (winDef != null)
                 _allDefinitions.Add(winDef);
         }
@@ -311,6 +337,10 @@ namespace ProgressiveSample
             int valLvl = GetLevel(UpgradeType.ShredValue);
             ShredCritChance = Mathf.Clamp(0.05f + valLvl * 0.015f, 0.05f, 0.55f);
             PiercingTier = Mathf.Max(1, 1 + GetLevel(UpgradeType.PiercingTier));
+
+            DroneCount = Mathf.Clamp(GetLevel(UpgradeType.DroneCount), 0, 12);
+            DroneSpeedMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.DroneSpeed));
+            DroneRingReach = Mathf.Clamp(1 + GetLevel(UpgradeType.DroneRingReach), 1, BiomeRingCatalog.RingCount);
         }
 
         public int GetLevel(UpgradeType type) =>

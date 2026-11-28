@@ -110,7 +110,19 @@ namespace ProgressiveSample
                 var res = ResourceCatalog.Get(ring.ResourceType);
                 return $"Tier {tier} ({res.ShortNameRO})";
             }
-            if (_definition != null && _definition.upgradeType == UpgradeType.ShredValue)
+            if (_definition != null && _definition.upgradeType == UpgradeType.DroneRingReach)
+            {
+                int reach = Mathf.Clamp(Mathf.RoundToInt(value), 1, BiomeRingCatalog.RingCount);
+                var ring = BiomeRingCatalog.GetByIndex(reach - 1);
+                var res = ResourceCatalog.Get(ring.ResourceType);
+                return $"Inel {reach} ({res.ShortNameRO})";
+            }
+            if (_definition != null && _definition.upgradeType == UpgradeType.DroneCount)
+            {
+                int n = Mathf.RoundToInt(value);
+                return n == 1 ? "1 dronă" : $"{n} drone";
+            }
+            if (_definition != null && (_definition.upgradeType == UpgradeType.ShredValue || _definition.upgradeType == UpgradeType.DroneSpeed))
                 return $"x{value:F2}";
             if (_definition != null && _definition.upgradeType == UpgradeType.ShredderRpm)
                 return $"{Mathf.RoundToInt(value)} RPM";

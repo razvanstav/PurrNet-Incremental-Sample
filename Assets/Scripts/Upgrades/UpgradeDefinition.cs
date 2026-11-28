@@ -17,7 +17,11 @@ namespace ProgressiveSample
         SiloCapacity = 9,
         ShredderBlades = 10,
         ShredValue = 11,
-        PiercingTier = 12
+        PiercingTier = 12,
+        // Phase 3 Autonomous Drone Fleet Stats
+        DroneCount = 13,
+        DroneSpeed = 14,
+        DroneRingReach = 15
     }
 
     [CreateAssetMenu(menuName = "Upgrades/Upgrade Definition")]
@@ -50,7 +54,11 @@ namespace ProgressiveSample
         public float GetStatValue(int level)
         {
             float raw = statBase + statMult * Mathf.Pow(level, statPower);
-            if (grantMilestoneEvery10 && level >= 10 && upgradeType != UpgradeType.WinGame && upgradeType != UpgradeType.PiercingTier)
+            if (grantMilestoneEvery10 && level >= 10 &&
+                upgradeType != UpgradeType.WinGame &&
+                upgradeType != UpgradeType.PiercingTier &&
+                upgradeType != UpgradeType.DroneCount &&
+                upgradeType != UpgradeType.DroneRingReach)
             {
                 int milestones = level / 10;
                 raw *= Mathf.Pow(1.35f, milestones);

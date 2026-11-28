@@ -41,9 +41,11 @@ namespace ProgressiveSample
                 var host = new GameObject("[SoloIncrementalSystems]");
                 host.AddComponent<RomanianFontFallbackInstaller>();
                 host.AddComponent<EconomyManager>();
+                host.AddComponent<MarketManager>();
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
                 host.AddComponent<ProceduralWorldRings>();
+                host.AddComponent<DroneFleetManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
             }
 

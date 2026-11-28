@@ -211,9 +211,20 @@ namespace ProgressiveSample
             if (elapsed < 10.0)
                 return;
 
-            // Drain any resources left in the Silo at current Shredder RPM while away
+            // 1. Drain any resources left in the Silo + passive Autonomous Drone deliveries while away
             double ratePerSec = (PlayerUpgrades.ShredderRpm / 60.0) * Mathf.Max(1f, PlayerUpgrades.ShredderBlades);
             double maxProcessable = ratePerSec * elapsed;
+
+            double droneUnitsPerSec = DroneFleetManager.EstimatePassiveUnitsPerSecond(out ResourceType droneRes);
+            if (droneUnitsPerSec > 0.0)
+            {
+                double producedOffline = droneUnitsPerSec * elapsed;
+                // Cap total offline drone deposit to what Shredder + Silo could handle during elapsed time
+                double maxAccept = maxProcessable + EconomyManager.Instance.MaxSiloCapacity;
+                double toDeposit = Math.Min(producedOffline, maxAccept);
+                if (toDeposit > 0.0)
+                    EconomyManager.Instance.DepositToSilo(droneRes, toDeposit, allowSingleStackOverflow: true);
+            }
 
             EconomyManager.Instance.ConsumeAndShredFromSilo(
                 maxProcessable,
@@ -314,6 +325,9 @@ namespace ProgressiveSample
 
             if (MegaShredderController.Instance != null)
                 MegaShredderController.Instance.ResetRuntimeState();
+
+            if (DroneFleetManager.Instance != null)
+                DroneFleetManager.Instance.ResetFleet();
 
             if (EconomyManager.Instance != null)
             {
