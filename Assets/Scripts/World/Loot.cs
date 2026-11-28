@@ -13,7 +13,15 @@ namespace ProgressiveSample
         private Rigidbody _rigidbody;
         private Vector3 _baseLocalScale = Vector3.one;
         private Renderer[] _renderers;
+        private MeshFilter[] _meshFilters;
+        private Mesh[] _originalMeshes;
         private readonly System.Collections.Generic.List<Material> _instancedMaterials = new();
+        private readonly System.Collections.Generic.List<Color> _originalAlbedos = new();
+        private readonly System.Collections.Generic.List<Texture> _originalBaseMaps = new();
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         private ResourceType _resourceType = ResourceType.Wood;
         private double _stackAmount = 1.0;
         private int _compressionTier;
@@ -30,6 +38,10 @@ namespace ProgressiveSample
             _rigidbody = GetComponent<Rigidbody>();
             _baseLocalScale = transform.localScale;
             _renderers = GetComponentsInChildren<Renderer>(true);
+            _meshFilters = GetComponentsInChildren<MeshFilter>(true);
+            _originalMeshes = new Mesh[_meshFilters.Length];
+            for (int i = 0; i < _meshFilters.Length; i++)
+                _originalMeshes[i] = _meshFilters[i] != null ? _meshFilters[i].sharedMesh : null;
             CacheInstancedMaterials();
         }
 
@@ -42,11 +54,15 @@ namespace ProgressiveSample
                     Destroy(_instancedMaterials[i]);
             }
             _instancedMaterials.Clear();
+            _originalAlbedos.Clear();
+            _originalBaseMaps.Clear();
         }
 
         private void CacheInstancedMaterials()
         {
             _instancedMaterials.Clear();
+            _originalAlbedos.Clear();
+            _originalBaseMaps.Clear();
             if (_renderers == null) return;
             for (int i = 0; i < _renderers.Length; i++)
             {
@@ -55,8 +71,18 @@ namespace ProgressiveSample
                 var mats = r.materials;
                 for (int m = 0; m < mats.Length; m++)
                 {
-                    if (mats[m] != null)
-                        _instancedMaterials.Add(mats[m]);
+                    var mat = mats[m];
+                    if (mat == null) continue;
+                    _instancedMaterials.Add(mat);
+                    Color orig = Color.white;
+                    if (mat.HasProperty(BaseColorId)) orig = mat.GetColor(BaseColorId);
+                    else if (mat.HasProperty(ColorId)) orig = mat.GetColor(ColorId);
+                    _originalAlbedos.Add(orig);
+
+                    Texture tex = null;
+                    if (mat.HasProperty(BaseMapId)) tex = mat.GetTexture(BaseMapId);
+                    else if (mat.HasProperty(MainTexId)) tex = mat.GetTexture(MainTexId);
+                    _originalBaseMaps.Add(tex);
                 }
             }
         }
@@ -93,17 +119,59 @@ namespace ProgressiveSample
 
         private void ApplyCompressionVisuals()
         {
+            // Swap mesh for non-wood rings (Copper/Meteorite nugget, Gold coin, Crystal/Core shard)
+            if (_meshFilters != null && _originalMeshes != null)
+            {
+                Mesh overrideMesh = _resourceType switch
+                {
+                    ResourceType.Copper => ProceduralMeshKit.GetOreNuggetMesh(),
+                    ResourceType.Gold => ProceduralMeshKit.GetCoinMesh(),
+                    ResourceType.Crystal => ProceduralMeshKit.GetCrystalMesh(),
+                    ResourceType.Meteorite => ProceduralMeshKit.GetOreNuggetMesh(),
+                    ResourceType.CoreMatter => ProceduralMeshKit.GetCrystalMesh(),
+                    _ => null
+                };
+
+                for (int i = 0; i < _meshFilters.Length; i++)
+                {
+                    var mf = _meshFilters[i];
+                    if (mf == null) continue;
+                    mf.sharedMesh = overrideMesh != null ? overrideMesh : _originalMeshes[i];
+                }
+            }
+
             if (_instancedMaterials.Count == 0)
                 return;
 
             Color rim = ResourceCatalog.CompressionTierRimColors[
                 Mathf.Clamp(_compressionTier, 0, ResourceCatalog.CompressionTierRimColors.Length - 1)];
+            var resInfo = ResourceCatalog.Get(_resourceType);
+            bool isNonWood = _resourceType != ResourceType.Wood;
 
             for (int i = 0; i < _instancedMaterials.Count; i++)
             {
                 var mat = _instancedMaterials[i];
                 if (mat == null) continue;
-                MaterialPalette.SetEmission(mat, rim);
+
+                if (isNonWood)
+                {
+                    if (mat.HasProperty(BaseMapId)) mat.SetTexture(BaseMapId, null);
+                    if (mat.HasProperty(MainTexId)) mat.SetTexture(MainTexId, null);
+                    MaterialPalette.SetAlbedo(mat, resInfo.PrimaryColor);
+                    Color combinedEmission = resInfo.EmissionColor + rim * 0.65f;
+                    MaterialPalette.SetEmission(mat, combinedEmission);
+                }
+                else
+                {
+                    if (i < _originalBaseMaps.Count)
+                    {
+                        if (mat.HasProperty(BaseMapId)) mat.SetTexture(BaseMapId, _originalBaseMaps[i]);
+                        if (mat.HasProperty(MainTexId)) mat.SetTexture(MainTexId, _originalBaseMaps[i]);
+                    }
+                    if (i < _originalAlbedos.Count)
+                        MaterialPalette.SetAlbedo(mat, _originalAlbedos[i]);
+                    MaterialPalette.SetEmission(mat, rim);
+                }
             }
         }
 

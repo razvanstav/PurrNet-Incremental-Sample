@@ -20,9 +20,12 @@ namespace ProgressiveSample
         private TMP_Text _overclockHeaderText;
         private Image _heatFillImage;
         private TMP_Text _backpackDetailText;
+        private TMP_Text _biomeHeaderText;
+        private TMP_Text _biomeSubText;
         private GameObject _offlineBanner;
         private TMP_Text _offlineBannerText;
         private float _offlineBannerTimer;
+        private int _lastPlayerRingNumber = -1;
 
         private void Start()
         {
@@ -166,12 +169,35 @@ namespace ProgressiveSample
             hintTxt.color = new Color(0.84f, 0.90f, 0.98f);
             SetStretch(hintTxt.rectTransform, 10f, 2f, -10f, -2f);
 
-            // 4. Offline Progress Toast Banner (Top-Center, hidden by default)
+            // 4. Top-Center Biome Ring & Base Compass Pill
+            var biomeCard = CreatePanel(root.transform, "BiomeCompassCard",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -18f), new Vector2(480f, 58f),
+                new Color(0.08f, 0.11f, 0.16f, 0.86f));
+
+            _biomeHeaderText = CreateText(biomeCard.transform, "BiomeHeaderText",
+                "INELUL 1: Codrul de Biomasă  •  Lemn (2 Cr)", 15.5f, TextAlignmentOptions.Center);
+            var bhRt = _biomeHeaderText.rectTransform;
+            bhRt.anchorMin = new Vector2(0f, 0.5f);
+            bhRt.anchorMax = new Vector2(1f, 1f);
+            bhRt.offsetMin = new Vector2(12f, 0f);
+            bhRt.offsetMax = new Vector2(-12f, -4f);
+
+            _biomeSubText = CreateText(biomeCard.transform, "BiomeSubText",
+                "Bază: 0m (ACASĂ)  •  Penetrare: Tier 1/6", 13.5f, TextAlignmentOptions.Center);
+            _biomeSubText.color = new Color(0.80f, 0.88f, 0.96f);
+            var bsRt = _biomeSubText.rectTransform;
+            bsRt.anchorMin = new Vector2(0f, 0f);
+            bsRt.anchorMax = new Vector2(1f, 0.5f);
+            bsRt.offsetMin = new Vector2(12f, 4f);
+            bsRt.offsetMax = new Vector2(-12f, 0f);
+
+            // 5. Offline Progress / Biome Entry Toast Banner (Top-Center below Biome pill, hidden by default)
             _offlineBanner = CreatePanel(root.transform, "OfflineProgressBanner",
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -24f), new Vector2(520f, 56f),
+                new Vector2(0f, -84f), new Vector2(540f, 52f),
                 new Color(0.12f, 0.34f, 0.24f, 0.94f));
-            _offlineBannerText = CreateText(_offlineBanner.transform, "OfflineText", "", 16f, TextAlignmentOptions.Center);
+            _offlineBannerText = CreateText(_offlineBanner.transform, "OfflineText", "", 15.5f, TextAlignmentOptions.Center);
             SetStretch(_offlineBannerText.rectTransform, 14f, 6f, -14f, -6f);
             _offlineBanner.SetActive(false);
         }
@@ -244,7 +270,51 @@ namespace ProgressiveSample
                 var suck = PlayerSuck.LocalInstance;
                 _backpackDetailText.text =
                     $"Rucsac: {suck.currentCapacity} / {suck.maxCapacity} sloturi ({new BigDouble(suck.TotalCarriedUnits).Format()} resurse)";
+
+                RefreshBiomeTelemetry(suck.transform.position);
             }
+        }
+
+        private void RefreshBiomeTelemetry(Vector3 playerPos)
+        {
+            if (_biomeHeaderText == null || _biomeSubText == null) return;
+
+            Vector3 center = ProceduralWorldRings.Instance != null
+                ? ProceduralWorldRings.Instance.WorldCenter
+                : Vector3.zero;
+
+            float dist = new Vector2(playerPos.x - center.x, playerPos.z - center.z).magnitude;
+            var ring = BiomeRingCatalog.GetAtDistance(dist);
+            var res = ResourceCatalog.Get(ring.ResourceType);
+            string hex = ColorUtility.ToHtmlStringRGB(ring.FrontierGlowColor);
+
+            _biomeHeaderText.text =
+                $"<color=#{hex}>INELUL {ring.RingNumber}: {ring.BiomeNameRO}</color>  •  {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)";
+
+            int tier = PlayerUpgrades.PiercingTier;
+            string dir = BiomeRingCatalog.GetCardinalDirectionRO(playerPos, center);
+            string tierStatus = tier < ring.RequiredPiercingTier
+                ? $"<color=#FF6B6B>CERE PENETRARE {ring.RequiredPiercingTier} (ai {tier})!</color>"
+                : $"<color=#7DD3FC>Penetrare: Tier {tier}/6</color>";
+
+            _biomeSubText.text = $"Bază: {Mathf.RoundToInt(dist)}m ({dir})  •  {tierStatus}";
+
+            if (_lastPlayerRingNumber > 0 && _lastPlayerRingNumber != ring.RingNumber && _offlineBannerTimer <= 0f)
+            {
+                string warn = tier < ring.RequiredPiercingTier
+                    ? $" — <color=#FF6B6B>Atenție: necesită Penetrare {ring.RequiredPiercingTier}!</color>"
+                    : $" — {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr/u)";
+                ShowToast($"Ai intrat în <color=#{hex}>Inelul {ring.RingNumber}: {ring.BiomeNameRO}</color>{warn}", 3.4f);
+            }
+            _lastPlayerRingNumber = ring.RingNumber;
+        }
+
+        private void ShowToast(string message, float duration)
+        {
+            if (_offlineBanner == null || _offlineBannerText == null) return;
+            _offlineBannerText.text = message;
+            _offlineBanner.SetActive(true);
+            _offlineBannerTimer = duration;
         }
 
         private GameObject CreatePanel(

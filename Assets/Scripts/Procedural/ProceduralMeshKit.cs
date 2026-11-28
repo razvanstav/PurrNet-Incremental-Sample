@@ -13,8 +13,11 @@ namespace ProgressiveSample
         private static Mesh _hopperMesh;
         private static Mesh _chassisMesh;
         private static Mesh _moundMesh;
+        private static Mesh _oreNuggetMesh;
         private static Mesh _coinMesh;
         private static Mesh _crystalMesh;
+        private static Mesh _pylonMesh;
+        private static Mesh _pylonHaloMesh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticMeshes()
@@ -23,8 +26,11 @@ namespace ProgressiveSample
             _hopperMesh = null;
             _chassisMesh = null;
             _moundMesh = null;
+            _oreNuggetMesh = null;
             _coinMesh = null;
             _crystalMesh = null;
+            _pylonMesh = null;
+            _pylonHaloMesh = null;
         }
 
         public static Mesh GetSawbladeMesh()
@@ -55,6 +61,13 @@ namespace ProgressiveSample
             return _moundMesh;
         }
 
+        public static Mesh GetOreNuggetMesh()
+        {
+            if (_oreNuggetMesh == null)
+                _oreNuggetMesh = BuildFacetedRock(0.36f, 1, 0.26f, 137);
+            return _oreNuggetMesh;
+        }
+
         public static Mesh GetCoinMesh()
         {
             if (_coinMesh == null)
@@ -67,6 +80,46 @@ namespace ProgressiveSample
             if (_crystalMesh == null)
                 _crystalMesh = BuildDoublePyramid(6, 0.28f, 0.85f);
             return _crystalMesh;
+        }
+
+        public static Mesh GetPylonMesh()
+        {
+            if (_pylonMesh == null)
+                _pylonMesh = BuildTaperedPrism(6, 0.48f, 0.24f, 2.35f);
+            return _pylonMesh;
+        }
+
+        public static Mesh GetPylonHaloMesh()
+        {
+            if (_pylonHaloMesh == null)
+                _pylonHaloMesh = BuildHollowHopper(8, 0.85f, 0.85f, 0.14f, 0.14f);
+            return _pylonHaloMesh;
+        }
+
+        public static Mesh BuildFlatAnnulus(int segments, float innerRadius, float outerRadius)
+        {
+            var verts = new List<Vector3>(segments * 6);
+            var norms = new List<Vector3>(segments * 6);
+            var tris = new List<int>(segments * 6);
+
+            float rIn = Mathf.Max(0.1f, innerRadius);
+            float rOut = Mathf.Max(rIn + 0.1f, outerRadius);
+
+            for (int i = 0; i < segments; i++)
+            {
+                float a0 = (i / (float)segments) * Mathf.PI * 2f;
+                float a1 = ((i + 1) / (float)segments) * Mathf.PI * 2f;
+
+                Vector3 i0 = new(Mathf.Cos(a0) * rIn, 0f, Mathf.Sin(a0) * rIn);
+                Vector3 i1 = new(Mathf.Cos(a1) * rIn, 0f, Mathf.Sin(a1) * rIn);
+                Vector3 o0 = new(Mathf.Cos(a0) * rOut, 0f, Mathf.Sin(a0) * rOut);
+                Vector3 o1 = new(Mathf.Cos(a1) * rOut, 0f, Mathf.Sin(a1) * rOut);
+
+                // CW when viewed from +Y => normal points strictly +Y
+                AddFlatQuad(verts, norms, tris, i0, i1, o1, o0);
+            }
+
+            return FinalizeMesh($"ProceduralAnnulus_{Mathf.RoundToInt(rIn)}_{Mathf.RoundToInt(rOut)}", verts, norms, tris);
         }
 
         public static Mesh BuildSawblade(int teeth, float innerRadius, float outerRadius, float thickness)

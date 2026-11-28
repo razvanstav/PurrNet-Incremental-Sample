@@ -52,10 +52,43 @@ namespace ProgressiveSample
         private bool _initialized;
 
         private SpawnContext _spawnContext;
+        private Vector3 _worldCenter;
+        private Loot _defaultLootPrefab;
+        private int _resourceLayer = 6;
 
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
+            CacheRingSpawnTemplates();
+        }
+
+        private void Start()
+        {
+            var baseObj = FindFirstObjectByType<Base>();
+            _worldCenter = baseObj != null
+                ? new Vector3(baseObj.transform.position.x, 0f, baseObj.transform.position.z)
+                : Vector3.zero;
+        }
+
+        private void CacheRingSpawnTemplates()
+        {
+            if (layers == null) return;
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var layer = layers[i];
+                if (layer == null || layer.prefabs == null) continue;
+                for (int p = 0; p < layer.prefabs.Length; p++)
+                {
+                    var prefab = layer.prefabs[p];
+                    if (prefab == null) continue;
+                    _resourceLayer = ProceduralNodeFactory.ResolveResourceLayer(prefab);
+                    if (prefab.TryGetComponent<BaseMineable>(out var mineable) && mineable.dropPrefab != null)
+                    {
+                        _defaultLootPrefab = mineable.dropPrefab;
+                        return;
+                    }
+                }
+            }
         }
 
         protected override void OnSpawned()
@@ -237,12 +270,8 @@ namespace ProgressiveSample
             if (noise < densityThreshold) return false;
             if (IsInExclusionZone(position)) return false;
 
-            SpawnLayer layer = SelectLayer(position);
-            if (layer == null) return false;
-            if (!IsPositionClear(position, layer.minDistanceBetween)) return false;
-
-            GameObject prefab = layer.GetPrefab();
-            if (prefab == null) return false;
+            float distFromCenter = new Vector2(position.x - _worldCenter.x, position.z - _worldCenter.z).magnitude;
+            BiomeRingInfo ring = BiomeRingCatalog.SampleSpawnRing(distFromCenter, Random.value);
 
             Vector3 jitter = new Vector3(
                 Random.Range(-minSpacing * 0.4f, minSpacing * 0.4f),
@@ -250,8 +279,28 @@ namespace ProgressiveSample
                 Random.Range(-minSpacing * 0.4f, minSpacing * 0.4f));
 
             Vector3 finalPos = position + jitter;
-            GameObject instance = Instantiate(prefab, finalPos, layer.GetRotation(finalPos));
-            instance.transform.localScale = layer.GetScale(finalPos);
+            GameObject instance;
+
+            if (ring.ResourceType == ResourceType.Wood)
+            {
+                SpawnLayer layer = SelectLayer(position);
+                if (layer == null) return false;
+                if (!IsPositionClear(position, layer.minDistanceBetween)) return false;
+
+                GameObject prefab = layer.GetPrefab();
+                if (prefab == null) return false;
+
+                instance = Instantiate(prefab, finalPos, layer.GetRotation(finalPos));
+                instance.transform.localScale = layer.GetScale(finalPos);
+            }
+            else
+            {
+                if (!IsPositionClear(position, ring.MinSpacing)) return false;
+                Loot lootTemplate = _defaultLootPrefab != null ? _defaultLootPrefab : BaseMineable.DefaultLootPrefab;
+                float nodeScale = Random.Range(0.88f, 1.20f);
+                Quaternion nodeRot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                instance = ProceduralNodeFactory.SpawnRingNode(ring, finalPos, nodeRot, nodeScale, lootTemplate, _resourceLayer);
+            }
 
             _occupiedCells.Add(cell);
             _spawnedResources[cell] = instance;

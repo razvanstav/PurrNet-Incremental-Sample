@@ -103,6 +103,13 @@ namespace ProgressiveSample
 
         private string FormatStat(float value)
         {
+            if (_definition != null && _definition.upgradeType == UpgradeType.PiercingTier)
+            {
+                int tier = Mathf.Clamp(Mathf.RoundToInt(value), 1, BiomeRingCatalog.RingCount);
+                var ring = BiomeRingCatalog.GetByIndex(tier - 1);
+                var res = ResourceCatalog.Get(ring.ResourceType);
+                return $"Tier {tier} ({res.ShortNameRO})";
+            }
             if (_definition != null && _definition.upgradeType == UpgradeType.ShredValue)
                 return $"x{value:F2}";
             if (_definition != null && _definition.upgradeType == UpgradeType.ShredderRpm)

@@ -222,6 +222,12 @@ namespace ProgressiveSample
                 statBase: 1.0f, statMult: 0.35f, statPower: 1.15f,
                 costBase: 45f, costMult: 1.48f));
 
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Nivel Penetrare Inele",
+                UpgradeType.PiercingTier,
+                statBase: 1f, statMult: 1f, statPower: 1.0f,
+                costBase: 250f, costMult: 14.0f, maxLevel: 5, milestoneEvery10: false));
+
             if (winDef != null)
                 _allDefinitions.Add(winDef);
         }

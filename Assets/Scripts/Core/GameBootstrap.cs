@@ -43,6 +43,7 @@ namespace ProgressiveSample
                 host.AddComponent<EconomyManager>();
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
+                host.AddComponent<ProceduralWorldRings>();
                 host.AddComponent<RuntimeHUDBuilder>();
             }
 

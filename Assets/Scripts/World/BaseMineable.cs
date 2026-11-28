@@ -37,6 +37,7 @@ namespace ProgressiveSample
         private bool _materialsCached;
 
         public static Loot DefaultLootPrefab => _cachedDefaultLootPrefab;
+        public Loot dropPrefab => _dropPrefab;
         public ResourceType resourceType => _resourceType;
         public int maxHealth => _maxHealth;
         public int currentHealth => _health.value;
@@ -213,6 +214,9 @@ namespace ProgressiveSample
         {
             if (_isDead) return;
             _isDead = true;
+
+            if (InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
+                spawner.OnResourceHarvested(gameObject);
 
             SpawnCompressedDrops();
             Destroy(gameObject);
