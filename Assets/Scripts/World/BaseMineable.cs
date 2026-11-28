@@ -33,7 +33,10 @@ namespace ProgressiveSample
         private readonly List<Color> _originalColors = new();
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         private static Loot _cachedDefaultLootPrefab;
+        private bool _isDead;
+        private bool _materialsCached;
 
+        public static Loot DefaultLootPrefab => _cachedDefaultLootPrefab;
         public ResourceType resourceType => _resourceType;
         public int maxHealth => _maxHealth;
         public int currentHealth => _health.value;
@@ -58,6 +61,17 @@ namespace ProgressiveSample
         protected override void OnSpawned()
         {
             base.OnSpawned();
+            _isDead = false;
+            if (isServer)
+                _health.value = _maxHealth;
+        }
+
+        protected override void OnPoolReset()
+        {
+            base.OnPoolReset();
+            _isDead = false;
+            transform.TweenKill();
+            RestoreMaterialColors();
             if (isServer)
                 _health.value = _maxHealth;
         }
@@ -65,12 +79,20 @@ namespace ProgressiveSample
         protected override void OnDespawned()
         {
             base.OnDespawned();
+            transform.TweenKill();
             if (InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
                 spawner.OnResourceHarvested(gameObject);
         }
 
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            DestroyCachedMaterials();
+        }
+
         public void ConfigureNode(ResourceType type, int maxHp, int piercingTier, double yieldMult, Loot dropTemplate = null)
         {
+            _isDead = false;
             _resourceType = type;
             _maxHealth = Mathf.Max(1, maxHp);
             _requiredPiercingTier = Mathf.Max(1, piercingTier);
@@ -82,13 +104,18 @@ namespace ProgressiveSample
 
             _health.value = _maxHealth;
             _renderers = GetComponentsInChildren<Renderer>();
-            CacheMaterials();
+            CacheMaterials(forceRebuild: true);
         }
 
-        private void CacheMaterials()
+        private void CacheMaterials(bool forceRebuild = false)
         {
+            if (_materialsCached && !forceRebuild) return;
+            if (forceRebuild)
+                DestroyCachedMaterials();
+
             _materials.Clear();
             _originalColors.Clear();
+            _materialsCached = true;
 
             if (_renderers == null) return;
             for (var i = 0; i < _renderers.Length; i++)
@@ -101,6 +128,31 @@ namespace ProgressiveSample
                     _originalColors.Add(mat.HasProperty(EmissionColor) ? mat.GetColor(EmissionColor) : Color.black);
                 }
             }
+        }
+
+        private void RestoreMaterialColors()
+        {
+            for (int i = 0; i < _materials.Count && i < _originalColors.Count; i++)
+            {
+                var mat = _materials[i];
+                if (mat == null || !mat.HasProperty(EmissionColor)) continue;
+                mat.TweenKill();
+                mat.SetColor(EmissionColor, _originalColors[i]);
+            }
+        }
+
+        private void DestroyCachedMaterials()
+        {
+            for (int i = 0; i < _materials.Count; i++)
+            {
+                var mat = _materials[i];
+                if (mat == null) continue;
+                mat.TweenKill();
+                Destroy(mat);
+            }
+            _materials.Clear();
+            _originalColors.Clear();
+            _materialsCached = false;
         }
 
         private void OnEnable()
@@ -120,6 +172,8 @@ namespace ProgressiveSample
 
         public void ApplyDamage(int rawDamage)
         {
+            if (_isDead) return;
+
             if (InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_hitSounds, transform.position);
 
@@ -157,6 +211,9 @@ namespace ProgressiveSample
         [ContextMenu("Instant die"), PurrButton]
         private void Die()
         {
+            if (_isDead) return;
+            _isDead = true;
+
             SpawnCompressedDrops();
             Destroy(gameObject);
         }
@@ -207,7 +264,20 @@ namespace ProgressiveSample
                 }
             }
 
-            if (spawnedObjects == 0 && totalYield > 0.0)
+            if (remaining >= 0.5)
+            {
+                int remTier = 0;
+                for (int t = tiers.Length - 1; t >= 0; t--)
+                {
+                    if (remaining >= tiers[t])
+                    {
+                        remTier = t;
+                        break;
+                    }
+                }
+                SpawnSingleLoot(template, remaining, remTier);
+            }
+            else if (spawnedObjects == 0 && totalYield > 0.0)
             {
                 SpawnSingleLoot(template, totalYield, minTier);
             }

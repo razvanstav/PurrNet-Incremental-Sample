@@ -11,8 +11,11 @@ namespace ProgressiveSample
         [SerializeField] private Base _base;
 
         private readonly List<UpgradeDefinition> _allDefinitions = new();
+        private readonly List<UpgradeDefinition> _runtimeOwnedDefs = new();
         private readonly Dictionary<UpgradeType, int> _levels = new();
         private bool _catalogBuilt;
+        private bool _subscribedToBase;
+        private EconomyManager _subscribedEconomy;
 
         // Player Harvesting & Movement Stats
         public static float Damage { get; private set; } = 1f;
@@ -75,29 +78,80 @@ namespace ProgressiveSample
             RefreshCache();
         }
 
+        private void Start()
+        {
+            EnsureEconomySubscription();
+        }
+
         protected override void OnSpawned()
         {
             base.OnSpawned();
             EnsureCatalogBuilt();
             InstanceHandler.RegisterInstance(this);
 
-            if (_base != null)
-                _base.onWoodChanged += _ => onUpgradesChanged?.Invoke();
+            if (_base != null && !_subscribedToBase)
+            {
+                _base.onWoodChanged += HandleBaseWoodChanged;
+                _subscribedToBase = true;
+            }
 
-            if (EconomyManager.Instance != null)
-                EconomyManager.Instance.OnCreditsChanged += _ => onUpgradesChanged?.Invoke();
-
+            EnsureEconomySubscription();
             RefreshCache();
 
             if (SaveManager.Instance != null)
                 SaveManager.Instance.LoadIfAvailable(this);
         }
 
+        public void EnsureEconomySubscription()
+        {
+            var econ = EconomyManager.Instance;
+            if (econ == null || _subscribedEconomy == econ)
+                return;
+
+            if (_subscribedEconomy != null)
+                _subscribedEconomy.OnCreditsChanged -= HandleEconomyCreditsChanged;
+
+            _subscribedEconomy = econ;
+            _subscribedEconomy.OnCreditsChanged += HandleEconomyCreditsChanged;
+            onUpgradesChanged?.Invoke();
+        }
+
+        private void HandleBaseWoodChanged(int _) => onUpgradesChanged?.Invoke();
+        private void HandleEconomyCreditsChanged(BigDouble _) => onUpgradesChanged?.Invoke();
+
         protected override void OnDespawned()
         {
             base.OnDespawned();
+            UnsubscribeEvents();
             InstanceHandler.UnregisterInstance<PlayerUpgrades>();
             ResetStatics();
+        }
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            UnsubscribeEvents();
+            for (int i = 0; i < _runtimeOwnedDefs.Count; i++)
+            {
+                if (_runtimeOwnedDefs[i] != null)
+                    Destroy(_runtimeOwnedDefs[i]);
+            }
+            _runtimeOwnedDefs.Clear();
+        }
+
+        private void UnsubscribeEvents()
+        {
+            if (_base != null && _subscribedToBase)
+            {
+                _base.onWoodChanged -= HandleBaseWoodChanged;
+                _subscribedToBase = false;
+            }
+
+            if (_subscribedEconomy != null)
+            {
+                _subscribedEconomy.OnCreditsChanged -= HandleEconomyCreditsChanged;
+                _subscribedEconomy = null;
+            }
         }
 
         private void EnsureCatalogBuilt()
@@ -107,14 +161,18 @@ namespace ProgressiveSample
 
             _allDefinitions.Clear();
 
-            // 1. Keep serialized definitions and localize titles to Romanian cleanly
+            // 1. Clone serialized definitions so we NEVER mutate ScriptableObject assets on disk!
             UpgradeDefinition winDef = null;
             if (_definitions != null)
             {
                 for (int i = 0; i < _definitions.Length; i++)
                 {
-                    var def = _definitions[i];
-                    if (def == null) continue;
+                    var sourceDef = _definitions[i];
+                    if (sourceDef == null) continue;
+
+                    var def = Instantiate(sourceDef);
+                    def.name = sourceDef.name + "_Runtime";
+                    _runtimeOwnedDefs.Add(def);
 
                     LocalizeAndRebalanceBaseDef(def);
                     if (def.upgradeType == UpgradeType.WinGame)
@@ -173,8 +231,12 @@ namespace ProgressiveSample
             for (int i = 0; i < _allDefinitions.Count; i++)
             {
                 if (_allDefinitions[i].upgradeType == runtimeDef.upgradeType)
+                {
+                    Destroy(runtimeDef);
                     return;
+                }
             }
+            _runtimeOwnedDefs.Add(runtimeDef);
             _allDefinitions.Add(runtimeDef);
         }
 

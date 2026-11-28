@@ -29,7 +29,11 @@ namespace ProgressiveSample
             BuildOverlayUI();
 
             if (SaveManager.Instance != null)
+            {
                 SaveManager.Instance.OnOfflineProgressGranted += ShowOfflineBanner;
+                if (SaveManager.Instance.TryConsumePendingOfflineProgress(out BigDouble earned, out double secs))
+                    ShowOfflineBanner(earned, secs);
+            }
         }
 
         private void OnDestroy()
@@ -56,16 +60,20 @@ namespace ProgressiveSample
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // Open or close Terminal from anywhere with TAB (and close with ESC)
+            // Open or close Terminal from anywhere with TAB (and close with ESC or E while open)
             if (kb.tabKey.wasPressedThisFrame)
             {
                 if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
                     shop.Toggle();
             }
-            else if (kb.escapeKey.wasPressedThisFrame)
+            else if (kb.escapeKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame)
             {
-                if (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen)
+                if (InstanceHandler.TryGetInstance(out UpgradeShopView shop) &&
+                    shop.IsOpen &&
+                    shop.OpenedFrame != Time.frameCount)
+                {
                     shop.Hide();
+                }
             }
         }
 
@@ -83,8 +91,11 @@ namespace ProgressiveSample
 
             var root = new GameObject("RuntimeRomanianHUD", typeof(RectTransform));
             root.transform.SetParent(targetCanvas.transform, false);
-            // Place right behind UpgradeShopView so menus appear on top of HUD
-            root.transform.SetSiblingIndex(Mathf.Max(1, targetCanvas.transform.childCount - 2));
+            // Place strictly before UpgradeShopView so menus always render on top of the HUD
+            if (InstanceHandler.TryGetInstance(out UpgradeShopView shopView) && shopView.transform.parent == targetCanvas.transform)
+                root.transform.SetSiblingIndex(shopView.transform.GetSiblingIndex());
+            else
+                root.transform.SetSiblingIndex(Mathf.Max(0, targetCanvas.transform.childCount - 2));
 
             var rootRt = root.GetComponent<RectTransform>();
             rootRt.anchorMin = Vector2.zero;

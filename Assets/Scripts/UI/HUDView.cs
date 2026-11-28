@@ -10,6 +10,8 @@ namespace ProgressiveSample
         [SerializeField] private Transform _currentWoodFill;
         [SerializeField] private Transform _currentWoodParent;
 
+        private float _lastCreditsPunchTime = -10f;
+
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
@@ -42,8 +44,12 @@ namespace ProgressiveSample
         {
             if (!_baseWoodCountText) return;
             _baseWoodCountText.text = $"{credits.Format()} Cr";
-            _baseWoodCountText.transform.TweenComplete();
-            _baseWoodCountText.transform.TweenPunchScale(Vector3.one * 0.08f, 0.16f);
+            if (Time.unscaledTime - _lastCreditsPunchTime >= 0.22f)
+            {
+                _lastCreditsPunchTime = Time.unscaledTime;
+                _baseWoodCountText.transform.TweenComplete();
+                _baseWoodCountText.transform.TweenPunchScale(Vector3.one * 0.08f, 0.16f);
+            }
         }
     }
 }

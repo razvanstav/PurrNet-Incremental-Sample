@@ -36,6 +36,8 @@ namespace ProgressiveSample
         private bool _isDepositing;
         private int _startingLootCount;
         private float _fullSiloWarnCooldown;
+        private EconomyManager _subscribedEconomy;
+        private bool _subscribedShopInput;
 
         private readonly SyncVar<int> _woodCount = new(-1);
 
@@ -66,6 +68,13 @@ namespace ProgressiveSample
         private void OnDisable()
         {
             _woodCount.onChangedWithOld -= OnWoodChanged;
+            UnsubscribeShopInput();
+            SetDepositing(false);
+        }
+
+        private void Start()
+        {
+            EnsureEconomySubscription();
         }
 
         public int woodCount => EconomyManager.Instance != null
@@ -95,21 +104,50 @@ namespace ProgressiveSample
             if (isServer)
                 _woodCount.value = 0;
 
-            if (EconomyManager.Instance != null)
-            {
-                EconomyManager.Instance.OnCreditsChanged -= OnEconomyCreditsChanged;
-                EconomyManager.Instance.OnCreditsChanged += OnEconomyCreditsChanged;
-                OnEconomyCreditsChanged(EconomyManager.Instance.Credits);
-            }
+            EnsureEconomySubscription();
+        }
+
+        public void EnsureEconomySubscription()
+        {
+            var econ = EconomyManager.Instance;
+            if (econ == null || _subscribedEconomy == econ)
+                return;
+
+            if (_subscribedEconomy != null)
+                _subscribedEconomy.OnCreditsChanged -= OnEconomyCreditsChanged;
+
+            _subscribedEconomy = econ;
+            _subscribedEconomy.OnCreditsChanged += OnEconomyCreditsChanged;
+            OnEconomyCreditsChanged(_subscribedEconomy.Credits);
         }
 
         protected override void OnDestroy()
         {
             base.OnDestroy();
-            if (EconomyManager.Instance != null)
+            UnsubscribeShopInput();
+            SetDepositing(false);
+            if (_subscribedEconomy != null)
             {
-                EconomyManager.Instance.OnCreditsChanged -= OnEconomyCreditsChanged;
+                _subscribedEconomy.OnCreditsChanged -= OnEconomyCreditsChanged;
+                _subscribedEconomy = null;
             }
+        }
+
+        private void SubscribeShopInput()
+        {
+            if (_subscribedShopInput || InputManager.Instance == null)
+                return;
+            InputManager.Instance.GameControls.EnterShop.performed += OnClickedShop;
+            _subscribedShopInput = true;
+        }
+
+        private void UnsubscribeShopInput()
+        {
+            if (!_subscribedShopInput)
+                return;
+            if (InputManager.Instance != null)
+                InputManager.Instance.GameControls.EnterShop.performed -= OnClickedShop;
+            _subscribedShopInput = false;
         }
 
         private void OnEconomyCreditsChanged(BigDouble credits)
@@ -131,7 +169,7 @@ namespace ProgressiveSample
 
                 if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
                 {
-                    InputManager.Instance.GameControls.EnterShop.performed += OnClickedShop;
+                    SubscribeShopInput();
                     if (_openShopCanvas)
                         _openShopCanvas.SetActive(true);
                 }
@@ -154,12 +192,9 @@ namespace ProgressiveSample
 
             _playerInRange = null;
 
-            if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
-            {
-                InputManager.Instance.GameControls.EnterShop.performed -= OnClickedShop;
-                if (_openShopCanvas)
-                    _openShopCanvas.SetActive(false);
-            }
+            UnsubscribeShopInput();
+            if (_openShopCanvas)
+                _openShopCanvas.SetActive(false);
         }
 
         private void OnClickedShop(InputAction.CallbackContext obj)
@@ -211,6 +246,7 @@ namespace ProgressiveSample
             }
 
             SetDepositing(true);
+            _startingLootCount = Mathf.Max(_startingLootCount, _playerInRange.currentCapacity);
 
             float interval = Mathf.Max(
                 _minDepositInterval,
@@ -225,9 +261,13 @@ namespace ProgressiveSample
                     break;
 
                 _depositTimer -= interval;
-                var loot = _playerInRange.TakeOneLoot();
-                if (loot != null)
-                    StartLootFlight(loot);
+                if (_playerInRange.TryTakeOneLoot(out var loot, out var stack))
+                {
+                    if (loot != null)
+                        StartLootFlight(loot);
+                    else
+                        OnLootDroppedIntoShredder(stack.ResourceType, stack.StackAmount);
+                }
             }
         }
 
@@ -351,13 +391,8 @@ namespace ProgressiveSample
 
             if (EconomyManager.Instance != null)
             {
-                double accepted = EconomyManager.Instance.DepositToSilo(type, amount);
-                if (accepted <= 0.001)
-                {
-                    // Fallback safety: never lose player's item if silo filled mid-flight
-                    var info = ResourceCatalog.Get(type);
-                    EconomyManager.Instance.AddCredits(amount * info.BaseValueCr, countAsIncome: true);
-                }
+                // Always accept the full already-launched compressed stack so overflow units are never lost
+                EconomyManager.Instance.DepositToSilo(type, amount, allowSingleStackOverflow: true);
             }
             else if (isServer)
             {

@@ -20,8 +20,10 @@ namespace ProgressiveSample
         private bool _initialized;
         private bool _headerLocalized;
         private TMP_Text _buyModeButtonLabel;
+        private int _openedFrame = -1;
 
         public bool IsOpen => _panel != null && _panel.activeSelf;
+        public int OpenedFrame => _openedFrame;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
@@ -85,6 +87,9 @@ namespace ProgressiveSample
         public void Show()
         {
             if (!_panel) return;
+            if (PlayerSuck.LocalInstance != null)
+                PlayerSuck.LocalInstance.ForceCancelSuck();
+            _openedFrame = Time.frameCount;
             _panel.SetActive(true);
             if (InputManager.Instance != null)
                 InputManager.Instance.EnableMenuControls();
@@ -137,12 +142,18 @@ namespace ProgressiveSample
             var texts = _panel.GetComponentsInChildren<TMP_Text>(true);
             foreach (var txt in texts)
             {
-                if (txt.transform.IsChildOf(_entriesContainer)) continue;
+                if (_entriesContainer != null && txt.transform.IsChildOf(_entriesContainer)) continue;
                 string lower = txt.text.Trim().ToLowerInvariant();
                 if (lower.Contains("upgrade") || lower.Contains("shop"))
+                {
                     txt.text = "TERMINAL TOCĂTOR & ECHIPAMENT";
-                else if (lower == "close" || lower == "x" || lower == "exit")
-                    txt.text = "ÎNCHIDE [ESC / TAB]";
+                }
+                else if (lower == "close" || lower == "exit")
+                {
+                    var rt = txt.rectTransform;
+                    if (rt != null && rt.rect.width > 90f)
+                        txt.text = "ÎNCHIDE [ESC / TAB]";
+                }
             }
 
             BuildBuyMultiplierToggleBtn();
@@ -152,14 +163,16 @@ namespace ProgressiveSample
         {
             if (_panel == null) return;
 
+            // Attach inside the modal window child (left of the 40x40 'X' close button) so it never overlaps the Credits HUD
+            Transform modalParent = _panel.transform.childCount > 0 ? _panel.transform.GetChild(0) : _panel.transform;
             var btnObj = new GameObject("BuyMultiplierButton", typeof(RectTransform), typeof(Image), typeof(Button));
-            btnObj.transform.SetParent(_panel.transform, false);
+            btnObj.transform.SetParent(modalParent, false);
             var rt = btnObj.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(1f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 1f);
-            rt.anchoredPosition = new Vector2(-28f, -22f);
-            rt.sizeDelta = new Vector2(185f, 42f);
+            rt.anchoredPosition = new Vector2(-78f, -18f);
+            rt.sizeDelta = new Vector2(172f, 38f);
 
             var img = btnObj.GetComponent<Image>();
             img.color = new Color(0.16f, 0.42f, 0.62f, 0.95f);
@@ -207,10 +220,10 @@ namespace ProgressiveSample
 
         private void Refresh()
         {
-            if (_upgrades == null) return;
+            if (_upgrades == null || !IsOpen) return;
 
-            if (_upgrades.gameWon && _winPanel)
-                _winPanel.SetActive(true);
+            if (_upgrades.gameWon && _winPanel && !_winPanel.activeSelf)
+                ShowWinPanel();
 
             BigDouble credits = _upgrades.currentCredits;
             foreach (var entry in _entries)

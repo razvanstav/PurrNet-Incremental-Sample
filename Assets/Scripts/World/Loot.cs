@@ -13,6 +13,7 @@ namespace ProgressiveSample
         private Rigidbody _rigidbody;
         private Vector3 _baseLocalScale = Vector3.one;
         private Renderer[] _renderers;
+        private readonly System.Collections.Generic.List<Material> _instancedMaterials = new();
         private ResourceType _resourceType = ResourceType.Wood;
         private double _stackAmount = 1.0;
         private int _compressionTier;
@@ -29,6 +30,35 @@ namespace ProgressiveSample
             _rigidbody = GetComponent<Rigidbody>();
             _baseLocalScale = transform.localScale;
             _renderers = GetComponentsInChildren<Renderer>(true);
+            CacheInstancedMaterials();
+        }
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            for (int i = 0; i < _instancedMaterials.Count; i++)
+            {
+                if (_instancedMaterials[i] != null)
+                    Destroy(_instancedMaterials[i]);
+            }
+            _instancedMaterials.Clear();
+        }
+
+        private void CacheInstancedMaterials()
+        {
+            _instancedMaterials.Clear();
+            if (_renderers == null) return;
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                var r = _renderers[i];
+                if (r == null) continue;
+                var mats = r.materials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] != null)
+                        _instancedMaterials.Add(mats[m]);
+                }
+            }
         }
 
         protected override void OnPoolReset()
@@ -36,6 +66,8 @@ namespace ProgressiveSample
             gameObject.SetActive(true);
             _rigidbody.isKinematic = false;
             _rigidbody.useGravity = true;
+            _rigidbody.linearVelocity = Vector3.zero;
+            _rigidbody.angularVelocity = Vector3.zero;
             _resourceType = ResourceType.Wood;
             _stackAmount = 1.0;
             _compressionTier = 0;
@@ -61,17 +93,16 @@ namespace ProgressiveSample
 
         private void ApplyCompressionVisuals()
         {
-            if (_renderers == null || _renderers.Length == 0)
+            if (_instancedMaterials.Count == 0)
                 return;
 
             Color rim = ResourceCatalog.CompressionTierRimColors[
                 Mathf.Clamp(_compressionTier, 0, ResourceCatalog.CompressionTierRimColors.Length - 1)];
 
-            for (int i = 0; i < _renderers.Length; i++)
+            for (int i = 0; i < _instancedMaterials.Count; i++)
             {
-                var r = _renderers[i];
-                if (r == null) continue;
-                var mat = r.material;
+                var mat = _instancedMaterials[i];
+                if (mat == null) continue;
                 MaterialPalette.SetEmission(mat, rim);
             }
         }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PurrNet;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -17,7 +18,7 @@ namespace ProgressiveSample
         private Transform _visualRoot;
         private Transform _hopperRoot;
         private Transform _siloMoundTransform;
-        private MeshRenderer _siloMoundRenderer;
+        private Material _siloMoundMaterial;
         private readonly List<Transform> _leftBlades = new();
         private readonly List<Transform> _rightBlades = new();
         private readonly List<Material> _ventMaterials = new();
@@ -28,6 +29,8 @@ namespace ProgressiveSample
         private bool _overclockActive;
         private bool _overheated;
         private float _heatNormalized; // 0..1
+        private const float ShredTickInterval = 0.125f; // 8 Hz fixed tick: frame-rate independent crits & JC
+        private float _shredTickTimer;
         private double _shredUnitAccumulator;
         private float _popupBatchTimer;
         private BigDouble _batchedPopupCredits = BigDouble.Zero;
@@ -63,6 +66,37 @@ namespace ProgressiveSample
         private void Awake()
         {
             Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+
+            if (_siloMoundMaterial != null)
+            {
+                Destroy(_siloMoundMaterial);
+                _siloMoundMaterial = null;
+            }
+
+            for (int i = 0; i < _ventMaterials.Count; i++)
+            {
+                if (_ventMaterials[i] != null)
+                    Destroy(_ventMaterials[i]);
+            }
+            _ventMaterials.Clear();
+        }
+
+        public void ResetRuntimeState()
+        {
+            _overclockActive = false;
+            _overheated = false;
+            _heatNormalized = 0f;
+            _shredTickTimer = 0f;
+            _shredUnitAccumulator = 0.0;
+            _batchedPopupCredits = BigDouble.Zero;
+            _batchedHadCrit = false;
+            _batchedJc = 0;
         }
 
         private void Start()
@@ -126,9 +160,8 @@ namespace ProgressiveSample
             _hopperRoot.localPosition = new Vector3(0f, 0.76f, 0f);
 
             // 4. Visible Silo Resource Mound inside Hopper (rises with Silo fill %)
-            var moundMat = MaterialPalette.CreateDynamic(ResourceCatalog.Get(ResourceType.Wood).PrimaryColor, 0.2f, 0f);
-            _siloMoundTransform = CreateMeshPart("SiloResourceMound", _hopperRoot, ProceduralMeshKit.GetSiloMoundMesh(), moundMat);
-            _siloMoundRenderer = _siloMoundTransform.GetComponent<MeshRenderer>();
+            _siloMoundMaterial = MaterialPalette.CreateDynamic(ResourceCatalog.Get(ResourceType.Wood).PrimaryColor, 0.2f, 0f);
+            _siloMoundTransform = CreateMeshPart("SiloResourceMound", _hopperRoot, ProceduralMeshKit.GetSiloMoundMesh(), _siloMoundMaterial);
             _siloMoundTransform.localPosition = new Vector3(0f, 0.15f, 0f);
             _siloMoundTransform.localScale = Vector3.zero;
 
@@ -225,7 +258,8 @@ namespace ProgressiveSample
         private void HandleOverclockInputAndHeat()
         {
             var kb = Keyboard.current;
-            if (kb != null && kb.fKey.wasPressedThisFrame)
+            bool shopOpen = InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen;
+            if (!shopOpen && kb != null && kb.fKey.wasPressedThisFrame)
             {
                 ToggleOverclock();
             }
@@ -268,11 +302,17 @@ namespace ProgressiveSample
             if (econ == null || econ.TotalSiloStored <= 0.0001)
             {
                 _shredUnitAccumulator = 0.0;
+                _shredTickTimer = 0f;
                 return;
             }
 
             _shredUnitAccumulator += UnitsPerSecond * Time.deltaTime;
-            if (_shredUnitAccumulator < 0.25 && _shredUnitAccumulator < econ.TotalSiloStored)
+            _shredTickTimer += Time.deltaTime;
+            if (_shredTickTimer < ShredTickInterval)
+                return;
+
+            _shredTickTimer -= ShredTickInterval;
+            if (_shredUnitAccumulator < 0.01)
                 return;
 
             double unitsToProcess = _shredUnitAccumulator;
@@ -291,10 +331,10 @@ namespace ProgressiveSample
 
             if (consumed <= 0.0) return;
 
-            // Update Silo mound tint to match dominant resource being processed
-            if (_siloMoundRenderer != null)
+            // Update Silo mound tint directly on our owned dynamic material (zero leak)
+            if (_siloMoundMaterial != null)
             {
-                MaterialPalette.SetAlbedo(_siloMoundRenderer.material, ResourceCatalog.Get(dominantType).PrimaryColor);
+                MaterialPalette.SetAlbedo(_siloMoundMaterial, ResourceCatalog.Get(dominantType).PrimaryColor);
             }
 
             // Subtle mechanical vibration punch on active shredding

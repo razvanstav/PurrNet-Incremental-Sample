@@ -110,17 +110,28 @@ namespace ProgressiveSample
             _siloAmounts[Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1)];
 
         /// <summary>
-        /// Deposits raw resource units into the Shredder Silo up to MaxSiloCapacity.
+        /// Deposits raw resource units into the Shredder Silo.
+        /// When allowSingleStackOverflow is true (used for already-launched compressed stacks),
+        /// accepts the full stack so high-tier drops never lose overflow units.
         /// Returns the actual amount accepted.
         /// </summary>
-        public double DepositToSilo(ResourceType type, double amount)
+        public double DepositToSilo(ResourceType type, double amount, bool allowSingleStackOverflow = false)
         {
-            if (amount <= 0.0) return 0.0;
-            double freeSpace = Math.Max(0.0, MaxSiloCapacity - TotalSiloStored);
-            double accepted = Math.Min(amount, freeSpace);
-            if (accepted <= 0.0) return 0.0;
+            if (amount <= 0.0 || double.IsNaN(amount) || double.IsInfinity(amount)) return 0.0;
 
-            _siloAmounts[(int)type] += accepted;
+            double accepted;
+            if (allowSingleStackOverflow)
+            {
+                accepted = amount;
+            }
+            else
+            {
+                double freeSpace = Math.Max(0.0, MaxSiloCapacity - TotalSiloStored);
+                accepted = Math.Min(amount, freeSpace);
+                if (accepted <= 0.0) return 0.0;
+            }
+
+            _siloAmounts[Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1)] += accepted;
             OnSiloChanged?.Invoke();
             return accepted;
         }
@@ -271,20 +282,26 @@ namespace ProgressiveSample
             BigDouble totalShredded,
             double[] silo)
         {
-            _credits = credits;
-            _totalCreditsRun = totalRun;
-            _totalCreditsAllTime = totalAllTime;
-            _researchTokens = researchTokens;
-            _corporateShares = shares;
-            _coreShards = shards;
-            _totalItemsShredded = totalShredded;
+            _credits = BigDouble.Max(BigDouble.Zero, credits.Normalized());
+            _totalCreditsRun = BigDouble.Max(BigDouble.Zero, totalRun.Normalized());
+            _totalCreditsAllTime = BigDouble.Max(BigDouble.Zero, totalAllTime.Normalized());
+            _researchTokens = Math.Max(0L, researchTokens);
+            _corporateShares = BigDouble.Max(BigDouble.Zero, shares.Normalized());
+            _coreShards = BigDouble.Max(BigDouble.Zero, shards.Normalized());
+            _totalItemsShredded = BigDouble.Max(BigDouble.Zero, totalShredded.Normalized());
+
+            _incomeWindow.Clear();
+            _cachedCreditsPerSec = BigDouble.Zero;
 
             Array.Clear(_siloAmounts, 0, _siloAmounts.Length);
             if (silo != null)
             {
                 int count = Mathf.Min(_siloAmounts.Length, silo.Length);
                 for (int i = 0; i < count; i++)
-                    _siloAmounts[i] = Math.Max(0.0, silo[i]);
+                {
+                    double v = silo[i];
+                    _siloAmounts[i] = (double.IsNaN(v) || double.IsInfinity(v) || v < 0.0) ? 0.0 : v;
+                }
             }
 
             OnCreditsChanged?.Invoke(_credits);

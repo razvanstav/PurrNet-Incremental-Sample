@@ -42,9 +42,29 @@ namespace ProgressiveSample
 
         private float _autoSaveTimer = AutoSaveInterval;
         private bool _loaded;
+        private PlayerUpgrades _boundUpgrades;
+        private readonly List<SavedNodeLevel> _lastKnownUpgradeLevels = new();
+        private BigDouble _pendingOfflineCredits = BigDouble.Zero;
+        private double _pendingOfflineSeconds;
 
         public string SaveFilePath => Path.Combine(Application.persistentDataPath, SaveFileName);
         public event Action<BigDouble, double> OnOfflineProgressGranted; // (creditsEarned, elapsedSeconds)
+
+        public bool TryConsumePendingOfflineProgress(out BigDouble creditsEarned, out double elapsedSeconds)
+        {
+            if (_pendingOfflineCredits > BigDouble.Zero)
+            {
+                creditsEarned = _pendingOfflineCredits;
+                elapsedSeconds = _pendingOfflineSeconds;
+                _pendingOfflineCredits = BigDouble.Zero;
+                _pendingOfflineSeconds = 0.0;
+                return true;
+            }
+
+            creditsEarned = BigDouble.Zero;
+            elapsedSeconds = 0.0;
+            return false;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
@@ -94,8 +114,44 @@ namespace ProgressiveSample
                 SaveGame();
         }
 
+        private void OnDestroy()
+        {
+            UnbindUpgrades();
+            if (Instance == this)
+                Instance = null;
+        }
+
+        private void BindUpgrades(PlayerUpgrades upgrades)
+        {
+            if (upgrades == null || _boundUpgrades == upgrades)
+                return;
+
+            UnbindUpgrades();
+            _boundUpgrades = upgrades;
+            _boundUpgrades.onUpgradesChanged += CacheUpgradeLevels;
+            CacheUpgradeLevels();
+        }
+
+        private void UnbindUpgrades()
+        {
+            if (_boundUpgrades != null)
+            {
+                _boundUpgrades.onUpgradesChanged -= CacheUpgradeLevels;
+                _boundUpgrades = null;
+            }
+        }
+
+        private void CacheUpgradeLevels()
+        {
+            if (_boundUpgrades != null)
+                _boundUpgrades.CollectSavedLevels(_lastKnownUpgradeLevels);
+        }
+
         public void LoadIfAvailable(PlayerUpgrades upgrades)
         {
+            if (upgrades != null)
+                BindUpgrades(upgrades);
+
             if (_loaded) return;
             _loaded = true;
 
@@ -112,9 +168,16 @@ namespace ProgressiveSample
                 if (data == null)
                     return;
 
+                if (data.upgradeLevels != null)
+                {
+                    _lastKnownUpgradeLevels.Clear();
+                    _lastKnownUpgradeLevels.AddRange(data.upgradeLevels);
+                }
+
                 if (upgrades != null && data.upgradeLevels != null)
                 {
                     upgrades.ApplySavedLevels(data.upgradeLevels);
+                    CacheUpgradeLevels();
                 }
 
                 if (EconomyManager.Instance != null)
@@ -164,7 +227,15 @@ namespace ProgressiveSample
 
             if (earnedFromSilo > BigDouble.Zero)
             {
-                OnOfflineProgressGranted?.Invoke(earnedFromSilo, elapsed);
+                if (OnOfflineProgressGranted != null)
+                {
+                    OnOfflineProgressGranted.Invoke(earnedFromSilo, elapsed);
+                }
+                else
+                {
+                    _pendingOfflineCredits += earnedFromSilo;
+                    _pendingOfflineSeconds = elapsed;
+                }
             }
         }
 
@@ -193,11 +264,20 @@ namespace ProgressiveSample
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     data.siloAmounts[i] = econ.GetSiloAmount((ResourceType)i);
 
-                if (!PurrNet.InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades))
+                PlayerUpgrades upgrades = _boundUpgrades;
+                if (upgrades == null && !PurrNet.InstanceHandler.TryGetInstance(out upgrades))
                     upgrades = FindFirstObjectByType<PlayerUpgrades>();
+
                 if (upgrades != null)
                 {
                     upgrades.CollectSavedLevels(data.upgradeLevels);
+                    _lastKnownUpgradeLevels.Clear();
+                    _lastKnownUpgradeLevels.AddRange(data.upgradeLevels);
+                }
+                else if (_lastKnownUpgradeLevels.Count > 0)
+                {
+                    // Preserve cached levels if PlayerUpgrades was already destroyed during OnApplicationQuit
+                    data.upgradeLevels.AddRange(_lastKnownUpgradeLevels);
                 }
 
                 string json = JsonUtility.ToJson(data, true);
@@ -225,8 +305,15 @@ namespace ProgressiveSample
                 Debug.LogWarning($"[SaveManager] Eroare la ștergerea salvării: {ex.Message}");
             }
 
+            _lastKnownUpgradeLevels.Clear();
+            _pendingOfflineCredits = BigDouble.Zero;
+            _pendingOfflineSeconds = 0.0;
+
             if (upgrades != null)
                 upgrades.ResetAllLevels();
+
+            if (MegaShredderController.Instance != null)
+                MegaShredderController.Instance.ResetRuntimeState();
 
             if (EconomyManager.Instance != null)
             {

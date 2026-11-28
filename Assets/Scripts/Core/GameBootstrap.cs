@@ -1,12 +1,17 @@
+using System;
+using System.Collections.Generic;
 using PurrNet;
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace ProgressiveSample
 {
     /// <summary>
     /// Zero-configuration runtime bootstrapper: automatically spawns Solo managers
-    /// (EconomyManager, SaveManager, FloatingTextManager, RuntimeHUDBuilder) whenever GameScene loads.
+    /// (EconomyManager, SaveManager, FloatingTextManager, RuntimeHUDBuilder) whenever GameScene loads,
+    /// and registers a dynamic OS font fallback so Romanian diacritics and symbols render crisply.
     /// </summary>
     public static class GameBootstrap
     {
@@ -34,28 +39,126 @@ namespace ProgressiveSample
             if (EconomyManager.Instance == null)
             {
                 var host = new GameObject("[SoloIncrementalSystems]");
+                host.AddComponent<RomanianFontFallbackInstaller>();
                 host.AddComponent<EconomyManager>();
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
             }
 
-            // Ensure MegaShredderController is attached to Base
-            if (baseObj != null && !baseObj.TryGetComponent<MegaShredderController>(out _))
+            // Ensure MegaShredderController is attached to Base and economy bindings are wired
+            if (baseObj != null)
             {
-                baseObj.gameObject.AddComponent<MegaShredderController>();
+                if (!baseObj.TryGetComponent<MegaShredderController>(out _))
+                    baseObj.gameObject.AddComponent<MegaShredderController>();
+                baseObj.EnsureEconomySubscription();
             }
 
             // Load persisted progress if PlayerUpgrades is already present
             var upgrades = Object.FindFirstObjectByType<PlayerUpgrades>();
-            if (upgrades != null && SaveManager.Instance != null)
+            if (upgrades != null)
             {
-                SaveManager.Instance.LoadIfAvailable(upgrades);
+                upgrades.EnsureEconomySubscription();
+                if (SaveManager.Instance != null)
+                    SaveManager.Instance.LoadIfAvailable(upgrades);
             }
 
             if (InstanceHandler.TryGetInstance(out HUDView hud) && EconomyManager.Instance != null)
             {
                 hud.UpdateBaseCredits(EconomyManager.Instance.Credits);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Installs a dynamic runtime OS fallback TMP_FontAsset so static SDF fonts (like Scribble Show)
+    /// render Romanian diacritics (ă â î ș ț Ă Â Î Ș Ț) and Unicode UI icons (→ • ★) cleanly,
+    /// and removes the runtime reference on destroy so Editor font assets are never dirtied.
+    /// </summary>
+    public class RomanianFontFallbackInstaller : MonoBehaviour
+    {
+        private TMP_FontAsset _dynamicFallback;
+        private readonly List<TMP_FontAsset> _patchedFonts = new();
+        private bool _addedToGlobalSettings;
+
+        private void Awake()
+        {
+            InstallFallback();
+        }
+
+        private void OnDestroy()
+        {
+            if (_dynamicFallback == null) return;
+
+            if (_addedToGlobalSettings && TMP_Settings.fallbackFontAssets != null)
+                TMP_Settings.fallbackFontAssets.Remove(_dynamicFallback);
+
+            for (int i = 0; i < _patchedFonts.Count; i++)
+            {
+                var font = _patchedFonts[i];
+                if (font != null && font.fallbackFontAssetTable != null)
+                    font.fallbackFontAssetTable.Remove(_dynamicFallback);
+            }
+            _patchedFonts.Clear();
+
+            Destroy(_dynamicFallback);
+            _dynamicFallback = null;
+        }
+
+        private void InstallFallback()
+        {
+            try
+            {
+                string[] preferredOsFonts =
+                {
+                    "Arial",
+                    "Helvetica Neue",
+                    "Helvetica",
+                    "Segoe UI",
+                    "DejaVu Sans",
+                    "Liberation Sans"
+                };
+
+                Font osFont = Font.CreateDynamicFontFromOSFont(preferredOsFonts, 42);
+                if (osFont == null)
+                {
+                    string[] installed = Font.GetOSInstalledFontNames();
+                    if (installed != null && installed.Length > 0)
+                        osFont = Font.CreateDynamicFontFromOSFont(installed[0], 42);
+                }
+
+                if (osFont == null)
+                    return;
+
+                _dynamicFallback = TMP_FontAsset.CreateFontAsset(osFont);
+                if (_dynamicFallback == null)
+                    return;
+
+                _dynamicFallback.name = "RuntimeRomanianFallback_SDF";
+                _dynamicFallback.hideFlags = HideFlags.DontSave;
+
+                if (TMP_Settings.fallbackFontAssets != null && !TMP_Settings.fallbackFontAssets.Contains(_dynamicFallback))
+                {
+                    TMP_Settings.fallbackFontAssets.Add(_dynamicFallback);
+                    _addedToGlobalSettings = true;
+                }
+
+                var loadedFonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+                for (int i = 0; i < loadedFonts.Length; i++)
+                {
+                    var font = loadedFonts[i];
+                    if (font == null || font == _dynamicFallback) continue;
+                    font.fallbackFontAssetTable ??= new List<TMP_FontAsset>();
+                    if (!font.fallbackFontAssetTable.Contains(_dynamicFallback))
+                    {
+                        font.fallbackFontAssetTable.Add(_dynamicFallback);
+                        _patchedFonts.Add(font);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[RomanianFontFallbackInstaller] Fallback indisponibil: {ex.Message}");
             }
         }
     }

@@ -49,7 +49,7 @@ namespace ProgressiveSample
 
         private void Normalize()
         {
-            if (mantissa == 0.0 || double.IsNaN(mantissa))
+            if (mantissa == 0.0 || double.IsNaN(mantissa) || double.IsInfinity(mantissa))
             {
                 mantissa = 0.0;
                 exponent = 0;
@@ -57,18 +57,18 @@ namespace ProgressiveSample
             }
 
             double abs = Math.Abs(mantissa);
-            if (abs >= 1.0 && abs < 10.0)
-                return;
-
-            long shift = (long)Math.Floor(Math.Log10(abs));
-            mantissa /= Math.Pow(10.0, shift);
-            exponent += shift;
-
-            // Guard floating-point rounding near 10.0 or 1.0
-            abs = Math.Abs(mantissa);
-            if (abs >= 9.999999999999)
+            if (abs < 1.0 || abs >= 10.0)
             {
-                mantissa /= 10.0;
+                long shift = (long)Math.Floor(Math.Log10(abs));
+                mantissa /= Math.Pow(10.0, shift);
+                exponent += shift;
+            }
+
+            // Guard floating-point rounding near 10.0 or 1.0 without leaving mantissa < 1.0
+            abs = Math.Abs(mantissa);
+            if (abs >= 10.0 - 1e-12)
+            {
+                mantissa = mantissa < 0.0 ? -1.0 : 1.0;
                 exponent += 1;
             }
             else if (abs < 1.0 && abs > 0.0)
@@ -77,6 +77,8 @@ namespace ProgressiveSample
                 exponent -= 1;
             }
         }
+
+        public BigDouble Normalized() => new(mantissa, exponent);
 
         public bool IsZero => mantissa == 0.0;
 
@@ -171,6 +173,9 @@ namespace ProgressiveSample
             if (exponent != other.exponent)
                 return exponent > other.exponent ? sign : -sign;
 
+            if (Math.Abs(mantissa - other.mantissa) < 1e-11)
+                return 0;
+
             return mantissa.CompareTo(other.mantissa);
         }
 
@@ -209,7 +214,16 @@ namespace ProgressiveSample
             {
                 double val = absMantissa * Math.Pow(10.0, exponent);
                 if (integerBelowThousand && Math.Abs(val - Math.Round(val)) < 0.05)
-                    return sign + ((long)Math.Round(val)).ToString(CultureInfo.InvariantCulture);
+                {
+                    long rounded = (long)Math.Round(val);
+                    if (rounded < 1000)
+                        return sign + rounded.ToString(CultureInfo.InvariantCulture);
+                    return sign + "1.00" + Suffixes[1];
+                }
+
+                if (Math.Round(val, 1) >= 1000.0)
+                    return sign + "1.00" + Suffixes[1];
+
                 return sign + val.ToString("F1", CultureInfo.InvariantCulture);
             }
 
@@ -217,17 +231,19 @@ namespace ProgressiveSample
             int rem = (int)(exponent % 3);
             double scaled = absMantissa * Math.Pow(10.0, rem);
 
-            // Handle 999.995 rounding to 1000.00
-            double roundCheck = Math.Round(scaled, decimals);
+            // Handle rounding up to 1000.0 using the exact display precision
+            int displayDecimals = scaled >= 100.0 ? 1 : Mathf.Clamp(decimals, 0, 2);
+            double roundCheck = Math.Round(scaled, displayDecimals);
             if (roundCheck >= 1000.0)
             {
                 scaled = 1.0;
                 group += 1;
+                displayDecimals = Mathf.Clamp(decimals, 0, 2);
             }
 
             if (group < Suffixes.Length)
             {
-                string fmt = scaled >= 100.0 ? "F1" : ("F" + Mathf.Clamp(decimals, 0, 2));
+                string fmt = "F" + displayDecimals;
                 return sign + scaled.ToString(fmt, CultureInfo.InvariantCulture) + Suffixes[group];
             }
 

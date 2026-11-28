@@ -217,6 +217,7 @@ namespace ProgressiveSample
             _toRemoveIndices.Clear();
             float range = EffectiveConeRange;
             float basePull = EffectivePullForce;
+            bool reachedFullCapacity = false;
 
             for (int i = 0; i < _beingSuckedKeys.Count; i++)
             {
@@ -224,7 +225,7 @@ namespace ProgressiveSample
                 var state = _beingSuckedValues[i];
                 var rb = state.Rigidbody;
 
-                if (rb == null)
+                if (rb == null || rb.isKinematic || !rb.gameObject.activeInHierarchy)
                 {
                     _toRemoveIndices.Add(i);
                     continue;
@@ -237,8 +238,16 @@ namespace ProgressiveSample
 
                 if (distance < _captureDistance)
                 {
-                    CaptureItem(suckable);
-                    _toRemoveIndices.Add(i);
+                    if (currentCapacity < maxCapacity)
+                    {
+                        CaptureItem(suckable);
+                        _toRemoveIndices.Add(i);
+                        if (currentCapacity >= maxCapacity)
+                            reachedFullCapacity = true;
+                        continue;
+                    }
+
+                    reachedFullCapacity = true;
                     continue;
                 }
 
@@ -278,9 +287,15 @@ namespace ProgressiveSample
             for (int i = _toRemoveIndices.Count - 1; i >= 0; i--)
             {
                 int idx = _toRemoveIndices[i];
-                _beingSuckedKeys.RemoveAt(idx);
-                _beingSuckedValues.RemoveAt(idx);
+                if (idx >= 0 && idx < _beingSuckedKeys.Count)
+                {
+                    _beingSuckedKeys.RemoveAt(idx);
+                    _beingSuckedValues.RemoveAt(idx);
+                }
             }
+
+            if (reachedFullCapacity || maxCapacityStep >= 1f)
+                OnStopSuck(default);
         }
 
         private void CaptureItem(ISuckable suckable)
@@ -305,9 +320,6 @@ namespace ProgressiveSample
             suckable.DespawnLoot();
 
             onCapturedItemsChanged?.Invoke(currentCapacity);
-
-            if (maxCapacityStep >= 1f)
-                OnStopSuck(default);
         }
 
         private void ReleaseAllBeingSucked()
@@ -328,13 +340,22 @@ namespace ProgressiveSample
 
         public Loot TakeOneLoot()
         {
+            return TryTakeOneLoot(out var loot, out _) ? loot : null;
+        }
+
+        public bool TryTakeOneLoot(out Loot loot, out CapturedStack item)
+        {
+            loot = null;
             if (_capturedQueue.Count == 0)
-                return null;
+            {
+                item = default;
+                return false;
+            }
 
-            var item = _capturedQueue.Dequeue();
+            item = _capturedQueue.Dequeue();
 
-            Loot loot = null;
-            if (NetworkManager.main != null &&
+            if (item.PrefabId >= 0 &&
+                NetworkManager.main != null &&
                 NetworkManager.main.prefabProvider != null &&
                 NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData) &&
                 prefabData.prefab != null)
@@ -342,12 +363,22 @@ namespace ProgressiveSample
                 var spawned = Instantiate(prefabData.prefab, transform.position, Quaternion.identity);
                 loot = spawned.GetComponent<Loot>();
             }
+            else if (BaseMineable.DefaultLootPrefab != null)
+            {
+                loot = Instantiate(BaseMineable.DefaultLootPrefab, transform.position, Quaternion.identity);
+            }
 
             if (loot != null)
                 loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
 
             onCapturedItemsChanged?.Invoke(currentCapacity);
-            return loot;
+            return true;
+        }
+
+        public void ForceCancelSuck()
+        {
+            if (isCurrentState && isOwner)
+                OnStopSuck(default);
         }
 
         public void ReleaseCapturedItems()
