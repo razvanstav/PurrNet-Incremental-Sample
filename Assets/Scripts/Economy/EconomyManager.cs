@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ProgressiveSample
+{
+    /// <summary>
+    /// Central solo economy state: Credits (Cr), Research Tokens (JC), Prestige currencies (AC, FM),
+    /// Raw Silo buffer per resource, Market multipliers, and live Cr/sec rolling rate.
+    /// </summary>
+    public class EconomyManager : MonoBehaviour
+    {
+        public static EconomyManager Instance { get; private set; }
+
+        private BigDouble _credits = BigDouble.Zero;
+        private BigDouble _totalCreditsRun = BigDouble.Zero;
+        private BigDouble _totalCreditsAllTime = BigDouble.Zero;
+        private long _researchTokens;
+        private BigDouble _corporateShares = BigDouble.Zero;
+        private BigDouble _coreShards = BigDouble.Zero;
+        private BigDouble _totalItemsShredded = BigDouble.Zero;
+
+        private readonly double[] _siloAmounts = new double[ResourceCatalog.ResourceCount];
+        private readonly float[] _marketMultipliers = new float[ResourceCatalog.ResourceCount];
+
+        // Rolling income window (3 seconds) for smooth live Cr/sec display
+        private struct IncomeSample
+        {
+            public float Time;
+            public BigDouble Amount;
+        }
+
+        private readonly Queue<IncomeSample> _incomeWindow = new();
+        private const float IncomeWindowSeconds = 3.0f;
+        private BigDouble _cachedCreditsPerSec = BigDouble.Zero;
+        private float _rateRefreshTimer;
+
+        public BigDouble Credits => _credits;
+        public BigDouble TotalCreditsRun => _totalCreditsRun;
+        public BigDouble TotalCreditsAllTime => _totalCreditsAllTime;
+        public long ResearchTokens => _researchTokens;
+        public BigDouble CorporateShares => _corporateShares;
+        public BigDouble CoreShards => _coreShards;
+        public BigDouble TotalItemsShredded => _totalItemsShredded;
+        public BigDouble CreditsPerSecond => _cachedCreditsPerSec;
+
+        public double TotalSiloStored
+        {
+            get
+            {
+                double sum = 0.0;
+                for (int i = 0; i < _siloAmounts.Length; i++)
+                    sum += _siloAmounts[i];
+                return sum;
+            }
+        }
+
+        public double MaxSiloCapacity => Mathf.Max(25f, PlayerUpgrades.SiloCapacity);
+
+        public float SiloFillNormalized =>
+            MaxSiloCapacity <= 0.0 ? 0f : Mathf.Clamp01((float)(TotalSiloStored / MaxSiloCapacity));
+
+        public bool IsSiloFull => TotalSiloStored >= MaxSiloCapacity - 0.001;
+
+        public double PrestigeGlobalMultiplier => 1.0 + _corporateShares.ToDouble() * 0.10;
+
+        public event Action<BigDouble> OnCreditsChanged;
+        public event Action<long> OnResearchTokensChanged;
+        public event Action OnSiloChanged;
+        public event Action<BigDouble, bool, int> OnShredProcessed; // (creditsEarned, isCrit, jcBonus)
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic()
+        {
+            Instance = null;
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            for (int i = 0; i < _marketMultipliers.Length; i++)
+                _marketMultipliers[i] = 1.0f;
+        }
+
+        private void Update()
+        {
+            _rateRefreshTimer -= Time.unscaledDeltaTime;
+            if (_rateRefreshTimer <= 0f)
+            {
+                _rateRefreshTimer = 0.2f;
+                RecalculateRollingRate();
+            }
+        }
+
+        public float GetMarketMultiplier(ResourceType type) =>
+            _marketMultipliers[Mathf.Clamp((int)type, 0, _marketMultipliers.Length - 1)];
+
+        public void SetMarketMultiplier(ResourceType type, float mult)
+        {
+            _marketMultipliers[Mathf.Clamp((int)type, 0, _marketMultipliers.Length - 1)] = Mathf.Clamp(mult, 0.40f, 3.50f);
+        }
+
+        public double GetSiloAmount(ResourceType type) =>
+            _siloAmounts[Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1)];
+
+        /// <summary>
+        /// Deposits raw resource units into the Shredder Silo up to MaxSiloCapacity.
+        /// Returns the actual amount accepted.
+        /// </summary>
+        public double DepositToSilo(ResourceType type, double amount)
+        {
+            if (amount <= 0.0) return 0.0;
+            double freeSpace = Math.Max(0.0, MaxSiloCapacity - TotalSiloStored);
+            double accepted = Math.Min(amount, freeSpace);
+            if (accepted <= 0.0) return 0.0;
+
+            _siloAmounts[(int)type] += accepted;
+            OnSiloChanged?.Invoke();
+            return accepted;
+        }
+
+        /// <summary>
+        /// Consumes up to maxUnits across all resources currently stored in the Silo,
+        /// converting them into Credits via base values, Shredder multiplier, Market, Prestige, and Crit rolls.
+        /// </summary>
+        public double ConsumeAndShredFromSilo(
+            double maxUnits,
+            double shredValueMultiplier,
+            float critChance,
+            double critMultiplier,
+            out BigDouble totalEarned,
+            out bool triggeredCrit,
+            out int researchGained,
+            out ResourceType dominantType)
+        {
+            totalEarned = BigDouble.Zero;
+            triggeredCrit = false;
+            researchGained = 0;
+            dominantType = ResourceType.Wood;
+
+            if (maxUnits <= 0.0 || TotalSiloStored <= 0.0001)
+                return 0.0;
+
+            double remaining = maxUnits;
+            double consumedTotal = 0.0;
+            double highestTypeConsumed = 0.0;
+
+            // Process higher-tier resources first when available so valuable hauls pay immediately
+            for (int i = _siloAmounts.Length - 1; i >= 0 && remaining > 0.0001; i--)
+            {
+                double avail = _siloAmounts[i];
+                if (avail <= 0.0001) continue;
+
+                double take = Math.Min(avail, remaining);
+                _siloAmounts[i] -= take;
+                if (_siloAmounts[i] < 0.0001) _siloAmounts[i] = 0.0;
+
+                remaining -= take;
+                consumedTotal += take;
+
+                if (take >= highestTypeConsumed)
+                {
+                    highestTypeConsumed = take;
+                    dominantType = (ResourceType)i;
+                }
+
+                var info = ResourceCatalog.Get((ResourceType)i);
+                double unitValue = info.BaseValueCr
+                                   * shredValueMultiplier
+                                   * _marketMultipliers[i]
+                                   * PrestigeGlobalMultiplier;
+
+                totalEarned += new BigDouble(take) * unitValue;
+            }
+
+            if (consumedTotal <= 0.0) return 0.0;
+
+            if (UnityEngine.Random.value < critChance)
+            {
+                triggeredCrit = true;
+                totalEarned *= critMultiplier;
+                if (UnityEngine.Random.value < 0.12f)
+                    researchGained = 1;
+            }
+
+            _totalItemsShredded += consumedTotal;
+            AddCredits(totalEarned, countAsIncome: true);
+            if (researchGained > 0)
+                AddResearchTokens(researchGained);
+
+            OnSiloChanged?.Invoke();
+            OnShredProcessed?.Invoke(totalEarned, triggeredCrit, researchGained);
+            return consumedTotal;
+        }
+
+        public void AddCredits(BigDouble amount, bool countAsIncome = false)
+        {
+            if (amount <= BigDouble.Zero) return;
+
+            _credits += amount;
+            _totalCreditsRun += amount;
+            _totalCreditsAllTime += amount;
+
+            if (countAsIncome)
+            {
+                _incomeWindow.Enqueue(new IncomeSample
+                {
+                    Time = Time.unscaledTime,
+                    Amount = amount
+                });
+                RecalculateRollingRate();
+            }
+
+            OnCreditsChanged?.Invoke(_credits);
+        }
+
+        public bool TrySpendCredits(BigDouble cost)
+        {
+            if (cost < BigDouble.Zero) return false;
+            if (_credits < cost) return false;
+
+            _credits -= cost;
+            if (_credits < BigDouble.Zero)
+                _credits = BigDouble.Zero;
+
+            OnCreditsChanged?.Invoke(_credits);
+            return true;
+        }
+
+        public void AddResearchTokens(long amount)
+        {
+            if (amount <= 0) return;
+            _researchTokens += amount;
+            OnResearchTokensChanged?.Invoke(_researchTokens);
+        }
+
+        public bool TrySpendResearchTokens(long cost)
+        {
+            if (cost < 0 || _researchTokens < cost) return false;
+            _researchTokens -= cost;
+            OnResearchTokensChanged?.Invoke(_researchTokens);
+            return true;
+        }
+
+        private void RecalculateRollingRate()
+        {
+            float cutoff = Time.unscaledTime - IncomeWindowSeconds;
+            while (_incomeWindow.Count > 0 && _incomeWindow.Peek().Time < cutoff)
+                _incomeWindow.Dequeue();
+
+            BigDouble sum = BigDouble.Zero;
+            foreach (var sample in _incomeWindow)
+                sum += sample.Amount;
+
+            _cachedCreditsPerSec = sum / IncomeWindowSeconds;
+        }
+
+        public void LoadState(
+            BigDouble credits,
+            BigDouble totalRun,
+            BigDouble totalAllTime,
+            long researchTokens,
+            BigDouble shares,
+            BigDouble shards,
+            BigDouble totalShredded,
+            double[] silo)
+        {
+            _credits = credits;
+            _totalCreditsRun = totalRun;
+            _totalCreditsAllTime = totalAllTime;
+            _researchTokens = researchTokens;
+            _corporateShares = shares;
+            _coreShards = shards;
+            _totalItemsShredded = totalShredded;
+
+            Array.Clear(_siloAmounts, 0, _siloAmounts.Length);
+            if (silo != null)
+            {
+                int count = Mathf.Min(_siloAmounts.Length, silo.Length);
+                for (int i = 0; i < count; i++)
+                    _siloAmounts[i] = Math.Max(0.0, silo[i]);
+            }
+
+            OnCreditsChanged?.Invoke(_credits);
+            OnResearchTokensChanged?.Invoke(_researchTokens);
+            OnSiloChanged?.Invoke();
+        }
+    }
+}

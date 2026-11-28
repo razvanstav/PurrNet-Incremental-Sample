@@ -1,12 +1,15 @@
-using System;
 using System.Collections.Generic;
 using PurrNet;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace ProgressiveSample
 {
     public class UpgradeShopView : MonoBehaviour
     {
+        public static int CurrentBuyMultiplier { get; private set; } = 1;
+
         [SerializeField] private GameObject _panel;
         [SerializeField] private Transform _entriesContainer;
         [SerializeField] private UpgradeEntryView _entryPrefab;
@@ -15,22 +18,34 @@ namespace ProgressiveSample
         private readonly List<UpgradeEntryView> _entries = new();
         private PlayerUpgrades _upgrades;
         private bool _initialized;
+        private bool _headerLocalized;
+        private TMP_Text _buyModeButtonLabel;
+
+        public bool IsOpen => _panel != null && _panel.activeSelf;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic()
+        {
+            CurrentBuyMultiplier = 1;
+        }
 
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
-            _panel.SetActive(false);
+            if (_panel) _panel.SetActive(false);
             if (_winPanel) _winPanel.SetActive(false);
         }
 
         private void OnEnable()
         {
-            InputManager.Instance.EnableMenuControls();
+            if (InputManager.Instance != null && IsOpen)
+                InputManager.Instance.EnableMenuControls();
         }
 
         private void OnDisable()
         {
-            InputManager.Instance.EnableGameControls();
+            if (InputManager.Instance != null)
+                InputManager.Instance.EnableGameControls();
         }
 
         private void OnDestroy()
@@ -48,33 +63,141 @@ namespace ProgressiveSample
                     _upgrades = upgrades;
                     _upgrades.onUpgradesChanged += Refresh;
                     PopulateEntries();
+                    _initialized = true;
                 }
-                _initialized = true;
             }
+
+            LocalizeExistingShopTexts();
+            Refresh();
+        }
+
+        public void Toggle()
+        {
+            if (IsOpen)
+                Hide();
+            else
+            {
+                Setup();
+                Show();
+            }
+        }
+
+        public void Show()
+        {
+            if (!_panel) return;
+            _panel.SetActive(true);
+            if (InputManager.Instance != null)
+                InputManager.Instance.EnableMenuControls();
+            Refresh();
+        }
+
+        public void Hide()
+        {
+            if (!_panel) return;
+            _panel.SetActive(false);
+            if (InputManager.Instance != null)
+                InputManager.Instance.EnableGameControls();
+        }
+
+        public void ShowWinPanel()
+        {
+            if (_winPanel)
+            {
+                _winPanel.SetActive(true);
+                var winTexts = _winPanel.GetComponentsInChildren<TMP_Text>(true);
+                foreach (var t in winTexts)
+                {
+                    if (t.text.Contains("Win") || t.text.Contains("Victory"))
+                        t.text = "OBIECTIV ATINS: 1,000,000 Cr!";
+                }
+            }
+        }
+
+        public void CycleBuyMultiplier()
+        {
+            CurrentBuyMultiplier = CurrentBuyMultiplier switch
+            {
+                1 => 5,
+                5 => 10,
+                10 => 100,
+                _ => 1
+            };
+
+            if (_buyModeButtonLabel != null)
+                _buyModeButtonLabel.text = CurrentBuyMultiplier >= 100 ? "Cumpără: MAX" : $"Cumpără: x{CurrentBuyMultiplier}";
 
             Refresh();
         }
 
-        public void Show() => _panel.SetActive(true);
-        public void Hide() => _panel.SetActive(false);
-
-        public void ShowWinPanel()
+        private void LocalizeExistingShopTexts()
         {
-            if (_winPanel) _winPanel.SetActive(true);
+            if (_headerLocalized || _panel == null) return;
+            _headerLocalized = true;
+
+            var texts = _panel.GetComponentsInChildren<TMP_Text>(true);
+            foreach (var txt in texts)
+            {
+                if (txt.transform.IsChildOf(_entriesContainer)) continue;
+                string lower = txt.text.Trim().ToLowerInvariant();
+                if (lower.Contains("upgrade") || lower.Contains("shop"))
+                    txt.text = "TERMINAL TOCĂTOR & ECHIPAMENT";
+                else if (lower == "close" || lower == "x" || lower == "exit")
+                    txt.text = "ÎNCHIDE [ESC / TAB]";
+            }
+
+            BuildBuyMultiplierToggleBtn();
+        }
+
+        private void BuildBuyMultiplierToggleBtn()
+        {
+            if (_panel == null) return;
+
+            var btnObj = new GameObject("BuyMultiplierButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnObj.transform.SetParent(_panel.transform, false);
+            var rt = btnObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, 1f);
+            rt.anchoredPosition = new Vector2(-28f, -22f);
+            rt.sizeDelta = new Vector2(185f, 42f);
+
+            var img = btnObj.GetComponent<Image>();
+            img.color = new Color(0.16f, 0.42f, 0.62f, 0.95f);
+
+            var labelObj = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            labelObj.transform.SetParent(btnObj.transform, false);
+            var lrt = labelObj.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+
+            _buyModeButtonLabel = labelObj.GetComponent<TextMeshProUGUI>();
+            var refTmp = _panel.GetComponentInChildren<TMP_Text>(true);
+            if (refTmp != null) _buyModeButtonLabel.font = refTmp.font;
+            _buyModeButtonLabel.alignment = TextAlignmentOptions.Center;
+            _buyModeButtonLabel.fontSize = 18f;
+            _buyModeButtonLabel.fontStyle = FontStyles.Bold;
+            _buyModeButtonLabel.color = Color.white;
+            _buyModeButtonLabel.text = "Cumpără: x1";
+
+            btnObj.GetComponent<Button>().onClick.AddListener(CycleBuyMultiplier);
         }
 
         private void PopulateEntries()
         {
             foreach (var entry in _entries)
-                Destroy(entry.gameObject);
+                if (entry) Destroy(entry.gameObject);
             foreach (Transform entry in _entriesContainer)
                 Destroy(entry.gameObject);
             _entries.Clear();
 
             if (_upgrades == null) return;
 
-            foreach (var def in _upgrades.definitions)
+            var list = _upgrades.allDefinitions;
+            for (int i = 0; i < list.Count; i++)
             {
+                var def = list[i];
                 if (def == null) continue;
                 var entry = Instantiate(_entryPrefab, _entriesContainer);
                 entry.Initialize(def, _upgrades);
@@ -89,9 +212,9 @@ namespace ProgressiveSample
             if (_upgrades.gameWon && _winPanel)
                 _winPanel.SetActive(true);
 
-            int wood = _upgrades.currentWood;
+            BigDouble credits = _upgrades.currentCredits;
             foreach (var entry in _entries)
-                entry.Refresh(wood);
+                entry.RefreshBig(credits);
         }
 
         private void Unsubscribe()

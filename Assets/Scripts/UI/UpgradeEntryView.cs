@@ -19,44 +19,109 @@ namespace ProgressiveSample
             _definition = definition;
             _upgrades = upgrades;
             _titleText.text = definition.title;
+            _buyButton.onClick.RemoveAllListeners();
             _buyButton.onClick.AddListener(OnBuyClicked);
         }
 
-        public void Refresh(int currentWood)
+        public void Refresh(int legacyWoodUnused)
         {
-            if (_definition == null) return;
+            RefreshBig(_upgrades != null ? _upgrades.currentCredits : BigDouble.Zero);
+        }
+
+        public void RefreshBig(BigDouble currentCredits)
+        {
+            if (_definition == null || _upgrades == null) return;
 
             int level = _upgrades.GetLevel(_definition.upgradeType);
+            bool maxed = _upgrades.IsMaxed(_definition);
+
+            string lvlBadge = _definition.maxLevel > 0
+                ? $" <size=75%><color=#94A3B8>[Niv. {level}/{_definition.maxLevel}]</color></size>"
+                : $" <size=75%><color=#94A3B8>[Niv. {level}]</color></size>";
+
+            _titleText.text = _definition.title + lvlBadge;
 
             if (_definition.upgradeType == UpgradeType.WinGame)
             {
                 if (level > 0)
                 {
-                    _statText.text = "Victory!";
-                    _costText.text = string.Empty;
+                    _statText.text = "Franciză deblocată!";
+                    _costText.text = "COMPLET";
                     _buyButton.interactable = false;
                     return;
                 }
 
-                _statText.text = "Win the game";
-                int winCost = _definition.GetCost(0);
-                _costText.text = $"{winCost}";
-                _buyButton.interactable = currentWood >= winCost;
+                _statText.text = "Atinge primul Milion măcinat!";
+                BigDouble winCost = _definition.GetCostBig(0);
+                _costText.text = $"{winCost.Format()} Cr";
+                _buyButton.interactable = currentCredits >= winCost;
                 return;
             }
 
             float current = _definition.GetStatValue(level);
-            float next = _definition.GetStatValue(level + 1);
-            int cost = _definition.GetCost(level);
+            if (maxed)
+            {
+                _statText.text = $"{FormatStat(current)} (MAX)";
+                _costText.text = "MAX";
+                _buyButton.interactable = false;
+                return;
+            }
 
-            _statText.text = $"{Format(current)}  \u2192  {Format(next)}";
-            _costText.text = $"{cost}";
-            _buyButton.interactable = currentWood >= cost;
+            int targetCount = UpgradeShopView.CurrentBuyMultiplier;
+            int maxLvl = _definition.maxLevel > 0 ? _definition.maxLevel : level + targetCount;
+            int remainingCap = Mathf.Max(1, maxLvl - level);
+            int maxDesired = Mathf.Min(targetCount, remainingCap);
+
+            // Calculate how many levels (1..maxDesired) player can afford right now
+            int previewLevels = 1;
+            BigDouble previewTotalCost = _definition.GetCostBig(level);
+
+            if (maxDesired > 1 && currentCredits >= previewTotalCost)
+            {
+                BigDouble runningCost = previewTotalCost;
+                for (int step = 1; step < maxDesired; step++)
+                {
+                    BigDouble stepCost = _definition.GetCostBig(level + step);
+                    if (currentCredits < runningCost + stepCost)
+                        break;
+                    runningCost += stepCost;
+                    previewLevels++;
+                }
+                previewTotalCost = runningCost;
+            }
+
+            float next = _definition.GetStatValue(level + previewLevels);
+            string countBadge = previewLevels > 1 ? $" <color=#7DD3FC>(+{previewLevels})</color>" : "";
+            string milestoneHint = (_definition.grantMilestoneEvery10 && (((level / 10) < ((level + previewLevels) / 10))))
+                ? " <color=#FFD166>★ x1.35!</color>"
+                : "";
+
+            _statText.text = $"{FormatStat(current)}  \u2192  {FormatStat(next)}{countBadge}{milestoneHint}";
+            _costText.text = $"{previewTotalCost.Format()} Cr";
+            _buyButton.interactable = currentCredits >= _definition.GetCostBig(level);
         }
 
-        private static string Format(float value) =>
-            value % 1 == 0 ? ((int)value).ToString() : value.ToString("F1");
+        private string FormatStat(float value)
+        {
+            if (_definition != null && _definition.upgradeType == UpgradeType.ShredValue)
+                return $"x{value:F2}";
+            if (_definition != null && _definition.upgradeType == UpgradeType.ShredderRpm)
+                return $"{Mathf.RoundToInt(value)} RPM";
+            if (_definition != null && _definition.upgradeType == UpgradeType.VacuumRange)
+                return $"{value:F1}m";
 
-        private void OnBuyClicked() => _upgrades.TryPurchaseUpgrade(_definition.upgradeType);
+            if (value >= 1000f)
+                return new BigDouble(value).Format();
+
+            return Mathf.Abs(value - Mathf.Round(value)) < 0.05f
+                ? Mathf.RoundToInt(value).ToString()
+                : value.ToString("F1");
+        }
+
+        private void OnBuyClicked()
+        {
+            if (_upgrades == null || _definition == null) return;
+            _upgrades.TryPurchaseUpgrade(_definition.upgradeType, UpgradeShopView.CurrentBuyMultiplier);
+        }
     }
 }

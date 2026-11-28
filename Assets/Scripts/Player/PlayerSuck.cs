@@ -10,43 +10,54 @@ namespace ProgressiveSample
 {
     public class PlayerSuck : StateNode
     {
+        public static PlayerSuck LocalInstance { get; private set; }
+
         [SerializeField] private PlayerMovement _playerMovement;
-        
+
         [Header("Cone Detection")]
         [SerializeField] private float _coneRange = 8f;
         [SerializeField] private float _coneAngle = 45f;
         [SerializeField] private LayerMask _suckableLayers;
-        
+
         [Header("Suck Physics")]
         [SerializeField] private float _suckForce = 50f;
         [SerializeField] private float _maxSuckSpeed = 20f;
         [SerializeField] private float _captureDistance = 1f;
         [SerializeField] private AnimationCurve _forceCurve = AnimationCurve.EaseInOut(0f, 0.2f, 1f, 1f);
-        
+
         [Header("Juice")]
         [SerializeField] private float _spiralStrength = 2f;
         [SerializeField] private float _wobbleFrequency = 8f;
         [SerializeField] private float _wobbleAmplitude = 0.3f;
 
-        [Header("Player visual")] 
+        [Header("Player visual")]
         [SerializeField] private Transform _visual;
         [SerializeField] private Vector3 _squishScale = new(1.3f, 0.5f, 0.7f);
         [SerializeField] private float _squishTime = 0.2f;
 
-        [Header("Audio")] 
+        [Header("Audio")]
         [SerializeField] private List<AudioClip> _pickupSounds = new();
         [SerializeField] private Vector2 _pitchRange = new(0.7f, 1.3f);
 
         [Header("Debug")]
-        [SerializeField] private bool _debugMode = true;
+        [SerializeField] private bool _debugMode = false;
 
-        private readonly Dictionary<Type, (int count, int prefabId)> _capturedItems = new();
+        public struct CapturedStack
+        {
+            public ResourceType ResourceType;
+            public double StackAmount;
+            public int CompressionTier;
+            public int PrefabId;
+        }
+
+        private readonly Queue<CapturedStack> _capturedQueue = new();
         private readonly List<ISuckable> _beingSuckedKeys = new();
         private readonly List<SuckingState> _beingSuckedValues = new();
         private readonly List<int> _toRemoveIndices = new();
         private Collider[] _overlapResults;
         private Transform _suckPoint;
         private Vector3 _originalScale;
+        private int _fallbackLootPrefabId = -1;
 
         private struct SuckingState
         {
@@ -59,42 +70,61 @@ namespace ProgressiveSample
 
         public event Action<int> onCapturedItemsChanged;
 
-        private int maxCapacity => Mathf.Max(1, (int)PlayerUpgrades.InventorySpace);
+        public int maxCapacity => Mathf.Max(1, Mathf.RoundToInt(PlayerUpgrades.InventorySpace));
+        public int currentCapacity => _capturedQueue.Count;
 
-        public int currentCapacity
+        public double TotalCarriedUnits
         {
             get
             {
-                int total = 0;
-                foreach (var entry in _capturedItems.Values)
-                    total += entry.count;
-                return total;
+                double sum = 0.0;
+                foreach (var item in _capturedQueue)
+                    sum += item.StackAmount;
+                return sum;
             }
         }
 
+        public float EffectiveConeRange => Mathf.Max(_coneRange, PlayerUpgrades.VacuumRange);
+        public float EffectivePullForce => _suckForce * Mathf.Max(1f, PlayerUpgrades.VacuumForceMultiplier);
+
         public float maxCapacityStep => (float)currentCapacity / maxCapacity;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic()
+        {
+            LocalInstance = null;
+        }
 
         private void Awake()
         {
             _suckPoint = transform;
-            _overlapResults = new Collider[64];
+            _overlapResults = new Collider[128];
             _originalScale = _visual.localScale;
             onCapturedItemsChanged += OnItemsChanged;
+        }
+
+        protected override void OnSpawned()
+        {
+            base.OnSpawned();
+            if (isOwner)
+                LocalInstance = this;
         }
 
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            if (LocalInstance == this)
+                LocalInstance = null;
             onCapturedItemsChanged -= OnItemsChanged;
         }
 
         private void OnItemsChanged(int newCount)
         {
-            if(InstanceHandler.TryGetInstance(out HUDView hudView))
+            if (InstanceHandler.TryGetInstance(out HUDView hudView))
                 hudView.UpdateProgressBar(maxCapacityStep);
         }
 
-        public override bool CanEnter() => maxCapacityStep < 1;
+        public override bool CanEnter() => maxCapacityStep < 1f;
 
         public override void Enter()
         {
@@ -103,8 +133,6 @@ namespace ProgressiveSample
             InputManager.Instance.GameControls.Suck.canceled += OnStopSuck;
             _visual.TweenComplete();
             _visual.TweenScale(_squishScale, _squishTime);
-            
-            if (_debugMode) Debug.Log("[PlayerSuck] Entered suck state");
         }
 
         public override void Exit()
@@ -115,8 +143,6 @@ namespace ProgressiveSample
             ReleaseAllBeingSucked();
             _visual.TweenComplete();
             _visual.TweenScale(_originalScale, _squishTime);
-            
-            if (_debugMode) Debug.Log("[PlayerSuck] Exited suck state");
         }
 
         public override void StateUpdate()
@@ -129,7 +155,7 @@ namespace ProgressiveSample
         {
             if (!isCurrentState) return;
             if (!isOwner) return;
-            
+
             DetectSuckables();
             ProcessSucking();
         }
@@ -138,36 +164,19 @@ namespace ProgressiveSample
         {
             if (currentCapacity >= maxCapacity) return;
 
-            int count = Physics.OverlapSphereNonAlloc(_suckPoint.position, _coneRange, _overlapResults, _suckableLayers);
-            
-            if (_debugMode && count > 0)
-            {
-                var names = "";
-                for (int i = 0; i < count; i++)
-                    names += _overlapResults[i].name + (i < count - 1 ? ", " : "");
-                Debug.Log($"[PlayerSuck] OverlapSphere found {count} colliders: {names}");
-            }
+            float range = EffectiveConeRange;
+            int count = Physics.OverlapSphereNonAlloc(_suckPoint.position, range, _overlapResults, _suckableLayers);
 
             for (int i = 0; i < count; i++)
             {
                 var col = _overlapResults[i];
                 var suckable = col.GetComponentInParent<ISuckable>();
                 if (suckable == null) continue;
-                
-                if (_debugMode) Debug.Log($"[PlayerSuck] Found ISuckable: {col.name}");
-                
                 if (IsBeingSucked(suckable)) continue;
-                if (!suckable.rigidbody)
-                {
-                    if (_debugMode) Debug.LogWarning($"[PlayerSuck] {col.name} has no rigidbody!");
-                    continue;
-                }
-                
+                if (!suckable.rigidbody) continue;
+
                 var dirToTarget = (suckable.rigidbody.position - _suckPoint.position).normalized;
                 var angle = Vector3.Angle(_suckPoint.forward, dirToTarget);
-                
-                if (_debugMode) Debug.Log($"[PlayerSuck] {col.name} angle: {angle:F1} (max: {_coneAngle})");
-                
                 if (angle > _coneAngle) continue;
 
                 StartSucking(suckable);
@@ -186,10 +195,9 @@ namespace ProgressiveSample
         private void StartSucking(ISuckable suckable)
         {
             var rb = suckable.rigidbody;
-            
-            if (_debugMode) Debug.Log($"[PlayerSuck] Starting to suck: {rb.name}");
-            
-            suckable.networkIdentity.GiveOwnership(localPlayer);
+            if (suckable.networkIdentity != null && suckable.networkIdentity.isSpawned)
+                suckable.networkIdentity.GiveOwnership(localPlayer);
+
             _beingSuckedKeys.Add(suckable);
             _beingSuckedValues.Add(new SuckingState
             {
@@ -199,7 +207,7 @@ namespace ProgressiveSample
                 SuckProgress = 0f,
                 SpiralAngle = Random.Range(0f, 360f)
             });
-            
+
             rb.useGravity = false;
             rb.linearDamping = 2f;
         }
@@ -207,13 +215,15 @@ namespace ProgressiveSample
         private void ProcessSucking()
         {
             _toRemoveIndices.Clear();
-            
+            float range = EffectiveConeRange;
+            float basePull = EffectivePullForce;
+
             for (int i = 0; i < _beingSuckedKeys.Count; i++)
             {
                 var suckable = _beingSuckedKeys[i];
                 var state = _beingSuckedValues[i];
                 var rb = state.Rigidbody;
-                
+
                 if (rb == null)
                 {
                     _toRemoveIndices.Add(i);
@@ -232,35 +242,36 @@ namespace ProgressiveSample
                     continue;
                 }
 
-                state.SuckProgress = Mathf.Clamp01(state.SuckProgress + Time.fixedDeltaTime * 2f);
+                state.SuckProgress = Mathf.Clamp01(state.SuckProgress + Time.fixedDeltaTime * 2.2f);
                 state.SpiralAngle += Time.fixedDeltaTime * 360f * _spiralStrength;
 
-                var normalizedDist = Mathf.Clamp01(distance / _coneRange);
-                var forceMult = _forceCurve.Evaluate(1f - normalizedDist) * state.SuckProgress;
+                var normalizedDist = Mathf.Clamp01(distance / range);
+                float weightResist = Mathf.Sqrt(Mathf.Max(0.5f, suckable.weight));
+                var forceMult = (_forceCurve.Evaluate(1f - normalizedDist) * state.SuckProgress) / weightResist;
 
                 var baseDir = toTarget.normalized;
-                
                 var perpendicular = Vector3.Cross(baseDir, Vector3.up).normalized;
                 if (perpendicular.sqrMagnitude < 0.01f)
                     perpendicular = Vector3.Cross(baseDir, Vector3.right).normalized;
-                
+
                 var spiral = Quaternion.AngleAxis(state.SpiralAngle, baseDir) * perpendicular;
                 var spiralOffset = spiral * (1f - state.SuckProgress) * 0.5f;
-                
+
                 var wobble = Mathf.Sin(Time.time * _wobbleFrequency + rb.GetInstanceID()) * _wobbleAmplitude;
                 var wobbleOffset = perpendicular * wobble * (1f - state.SuckProgress);
 
                 var finalDir = (baseDir + spiralOffset + wobbleOffset).normalized;
-                var force = finalDir * (_suckForce * forceMult);
+                var force = finalDir * (basePull * forceMult);
 
                 rb.AddForce(force, ForceMode.Acceleration);
-                
-                if (rb.linearVelocity.magnitude > _maxSuckSpeed)
-                    rb.linearVelocity = rb.linearVelocity.normalized * _maxSuckSpeed;
+
+                float maxSpeed = _maxSuckSpeed * Mathf.Max(1f, PlayerUpgrades.VacuumForceMultiplier * 0.7f);
+                if (rb.linearVelocity.magnitude > maxSpeed)
+                    rb.linearVelocity = rb.linearVelocity.normalized * maxSpeed;
 
                 var spinTorque = baseDir * 10f * forceMult;
                 rb.AddTorque(spinTorque, ForceMode.Acceleration);
-                
+
                 _beingSuckedValues[i] = state;
             }
 
@@ -276,24 +287,26 @@ namespace ProgressiveSample
         {
             if (currentCapacity >= maxCapacity) return;
 
-            var type = suckable.GetType();
-            var prefabId = suckable.prefabId;
+            int prefabId = suckable.prefabId;
+            if (prefabId >= 0)
+                _fallbackLootPrefabId = prefabId;
 
-            if (_capturedItems.TryGetValue(type, out var entry))
-                _capturedItems[type] = (entry.count + 1, entry.prefabId);
-            else
-                _capturedItems[type] = (1, prefabId);
+            _capturedQueue.Enqueue(new CapturedStack
+            {
+                ResourceType = suckable.resourceType,
+                StackAmount = suckable.stackAmount,
+                CompressionTier = suckable.compressionTier,
+                PrefabId = prefabId >= 0 ? prefabId : _fallbackLootPrefabId
+            });
 
-            if(InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
+            if (InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_pickupSounds, transform.position, Random.Range(_pitchRange.x, _pitchRange.y));
 
-            suckable.networkIdentity.Despawn();
+            suckable.DespawnLoot();
 
             onCapturedItemsChanged?.Invoke(currentCapacity);
-            
-            if (_debugMode) Debug.Log($"[PlayerSuck] Captured and destroyed: {type.Name} (prefabId: {prefabId})");
 
-            if (maxCapacityStep >= 1)
+            if (maxCapacityStep >= 1f)
                 OnStopSuck(default);
         }
 
@@ -315,98 +328,49 @@ namespace ProgressiveSample
 
         public Loot TakeOneLoot()
         {
-            foreach (var type in _capturedItems.Keys)
+            if (_capturedQueue.Count == 0)
+                return null;
+
+            var item = _capturedQueue.Dequeue();
+
+            Loot loot = null;
+            if (NetworkManager.main != null &&
+                NetworkManager.main.prefabProvider != null &&
+                NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData) &&
+                prefabData.prefab != null)
             {
-                var entry = _capturedItems[type];
-                if (entry.count <= 0) continue;
-
-                if (!NetworkManager.main.prefabProvider.TryGetPrefabData(entry.prefabId, out var prefabData))
-                {
-                    if (_debugMode) Debug.LogWarning($"[PlayerSuck] Failed to get prefab data for prefabId: {entry.prefabId}");
-                    return null;
-                }
-
                 var spawned = Instantiate(prefabData.prefab, transform.position, Quaternion.identity);
-                var loot = spawned.GetComponent<Loot>();
-
-                if (entry.count - 1 <= 0)
-                    _capturedItems.Remove(type);
-                else
-                    _capturedItems[type] = (entry.count - 1, entry.prefabId);
-
-                onCapturedItemsChanged?.Invoke(currentCapacity);
-                return loot;
+                loot = spawned.GetComponent<Loot>();
             }
 
-            return null;
+            if (loot != null)
+                loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
+
+            onCapturedItemsChanged?.Invoke(currentCapacity);
+            return loot;
         }
 
         public void ReleaseCapturedItems()
         {
-            foreach (var type in _capturedItems.Keys)
+            while (_capturedQueue.Count > 0)
             {
-                var entry = _capturedItems[type];
-                if (!NetworkManager.main.prefabProvider.TryGetPrefabData(entry.prefabId, out var prefabData))
+                var item = _capturedQueue.Dequeue();
+                if (NetworkManager.main == null ||
+                    !NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData))
                     continue;
 
-                for (int i = 0; i < entry.count; i++)
-                {
-                    var offset = Random.insideUnitSphere * 0.5f;
-                    Instantiate(prefabData.prefab, transform.position + offset, Quaternion.identity);
-                }
+                var offset = Random.insideUnitSphere * 0.5f;
+                var spawned = Instantiate(prefabData.prefab, transform.position + offset, Quaternion.identity);
+                if (spawned.TryGetComponent<Loot>(out var loot))
+                    loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
             }
 
-            _capturedItems.Clear();
             onCapturedItemsChanged?.Invoke(0);
         }
 
         private void OnStopSuck(InputAction.CallbackContext obj)
         {
             machine.SetState(_playerMovement);
-        }
-
-        private void OnDrawGizmos()
-        {
-            if (!_debugMode) return;
-            if (!isCurrentState) return;
-            
-            var origin = _suckPoint != null ? _suckPoint.position : transform.position;
-            var forward = _suckPoint != null ? _suckPoint.forward : transform.forward;
-            
-            Gizmos.color = Color.cyan;
-            var endCenter = origin + forward * _coneRange;
-            var endRadius = Mathf.Tan(_coneAngle * Mathf.Deg2Rad) * _coneRange;
-            
-            for (int i = 0; i < 16; i++)
-            {
-                var angle = i * 22.5f * Mathf.Deg2Rad;
-                var nextAngle = (i + 1) * 22.5f * Mathf.Deg2Rad;
-                
-                var right = Vector3.Cross(forward, Vector3.up).normalized;
-                if (right.sqrMagnitude < 0.01f)
-                    right = Vector3.Cross(forward, Vector3.right).normalized;
-                var up = Vector3.Cross(right, forward);
-                
-                var p1 = endCenter + (right * Mathf.Cos(angle) + up * Mathf.Sin(angle)) * endRadius;
-                var p2 = endCenter + (right * Mathf.Cos(nextAngle) + up * Mathf.Sin(nextAngle)) * endRadius;
-                
-                Gizmos.DrawLine(origin, p1);
-                Gizmos.DrawLine(p1, p2);
-            }
-            
-            Gizmos.color = Color.green;
-            Gizmos.DrawWireSphere(origin, _captureDistance);
-            
-            Gizmos.color = Color.yellow;
-            for (int i = 0; i < _beingSuckedValues.Count; i++)
-            {
-                var state = _beingSuckedValues[i];
-                if (state.Rigidbody != null)
-                {
-                    Gizmos.DrawLine(origin, state.Rigidbody.position);
-                    Gizmos.DrawWireSphere(state.Rigidbody.position, 0.3f);
-                }
-            }
         }
     }
 }

@@ -9,31 +9,41 @@ namespace ProgressiveSample
         [SerializeField] private TMP_Text _baseWoodCountText;
         [SerializeField] private Transform _currentWoodFill;
         [SerializeField] private Transform _currentWoodParent;
-        
+
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
-            _currentWoodFill.localScale = new Vector3(0, 1, 1);
+            if (_currentWoodFill)
+                _currentWoodFill.localScale = new Vector3(0, 1, 1);
+            if (_baseWoodCountText)
+                _baseWoodCountText.text = "0 Cr";
         }
 
         private void OnDestroy()
         {
-            if(InstanceHandler.TryGetInstance(out HUDView otherView) && otherView == this)
+            if (InstanceHandler.TryGetInstance(out HUDView otherView) && otherView == this)
                 InstanceHandler.UnregisterInstance<HUDView>();
         }
 
         public void UpdateProgressBar(float maxCapacityStep)
         {
-            _currentWoodFill.TweenScale(new Vector3(maxCapacityStep, 1, 1), 0.35f);
+            if (!_currentWoodFill || !_currentWoodParent) return;
+            _currentWoodFill.TweenScale(new Vector3(Mathf.Clamp01(maxCapacityStep), 1, 1), 0.25f);
             _currentWoodParent.TweenComplete();
             _currentWoodParent.TweenPunchScale(Vector3.one * 0.05f, 0.1f);
         }
 
         public void UpdateBaseWoodCount(int count)
         {
-            _baseWoodCountText.text = count.ToString();
+            UpdateBaseCredits(new BigDouble(count));
+        }
+
+        public void UpdateBaseCredits(BigDouble credits)
+        {
+            if (!_baseWoodCountText) return;
+            _baseWoodCountText.text = $"{credits.Format()} Cr";
             _baseWoodCountText.transform.TweenComplete();
-            _baseWoodCountText.transform.TweenPunchScale(Vector3.one * 0.1f, 0.2f);
+            _baseWoodCountText.transform.TweenPunchScale(Vector3.one * 0.08f, 0.16f);
         }
     }
 }

@@ -15,17 +15,17 @@ namespace ProgressiveSample
         [SerializeField] private float _minDepositInterval = 0.05f;
         [SerializeField] private float _lootFlyDuration = 0.6f;
         [SerializeField] private float _archHeight = 2f;
-        
+
         [Header("Juice")]
         [SerializeField] private float _spiralStrength = 3f;
         [SerializeField] private float _wobbleFrequency = 8f;
         [SerializeField] private float _wobbleAmplitude = 0.15f;
         [SerializeField] private AnimationCurve _flyCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-        
-        [Header("Audio")] 
+
+        [Header("Audio")]
         [SerializeField] private List<AudioClip> _pickupSounds = new();
         [SerializeField] private Vector2 _pitchRange = new(0.7f, 1.3f);
-        
+
         [Header("Misc")]
         [SerializeField] private GameObject _openShopCanvas;
 
@@ -35,12 +35,15 @@ namespace ProgressiveSample
         private float _depositTimer;
         private bool _isDepositing;
         private int _startingLootCount;
+        private float _fullSiloWarnCooldown;
 
-        private SyncVar<int> _woodCount = new(-1);
+        private readonly SyncVar<int> _woodCount = new(-1);
 
         private struct FlyingLoot
         {
             public Loot Loot;
+            public ResourceType ResourceType;
+            public double StackAmount;
             public Vector3 StartPosition;
             public float Progress;
             public float SpiralAngle;
@@ -48,8 +51,11 @@ namespace ProgressiveSample
 
         private void Awake()
         {
-            if(_openShopCanvas)
+            if (_openShopCanvas)
                 _openShopCanvas.SetActive(false);
+
+            if (!TryGetComponent<MegaShredderController>(out _))
+                gameObject.AddComponent<MegaShredderController>();
         }
 
         private void OnEnable()
@@ -62,10 +68,15 @@ namespace ProgressiveSample
             _woodCount.onChangedWithOld -= OnWoodChanged;
         }
 
-        public int woodCount => _woodCount.value;
+        public int woodCount => EconomyManager.Instance != null
+            ? EconomyManager.Instance.Credits.ToIntSafe()
+            : Mathf.Max(0, _woodCount.value);
 
         public bool TrySpendWood(int amount)
         {
+            if (EconomyManager.Instance != null)
+                return EconomyManager.Instance.TrySpendCredits(amount);
+
             if (!isServer || _woodCount.value < amount) return false;
             _woodCount.value -= amount;
             return true;
@@ -75,16 +86,38 @@ namespace ProgressiveSample
 
         private void OnWoodChanged(int oldWood, int newWood)
         {
-            if(InstanceHandler.TryGetInstance(out HUDView hudView))
-                hudView.UpdateBaseWoodCount(newWood);
             onWoodChanged?.Invoke(newWood);
         }
 
         protected override void OnSpawned()
         {
             base.OnSpawned();
-            if(isServer)
+            if (isServer)
                 _woodCount.value = 0;
+
+            if (EconomyManager.Instance != null)
+            {
+                EconomyManager.Instance.OnCreditsChanged -= OnEconomyCreditsChanged;
+                EconomyManager.Instance.OnCreditsChanged += OnEconomyCreditsChanged;
+                OnEconomyCreditsChanged(EconomyManager.Instance.Credits);
+            }
+        }
+
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            if (EconomyManager.Instance != null)
+            {
+                EconomyManager.Instance.OnCreditsChanged -= OnEconomyCreditsChanged;
+            }
+        }
+
+        private void OnEconomyCreditsChanged(BigDouble credits)
+        {
+            int safeInt = credits.ToIntSafe();
+            if (InstanceHandler.TryGetInstance(out HUDView hudView))
+                hudView.UpdateBaseCredits(credits);
+            onWoodChanged?.Invoke(safeInt);
         }
 
         private void OnTriggerEnter(Collider other)
@@ -93,25 +126,26 @@ namespace ProgressiveSample
             if (playerSuck && playerSuck.isOwner)
             {
                 _playerInRange = playerSuck;
-                _startingLootCount = playerSuck.currentCapacity;
+                _startingLootCount = Mathf.Max(1, playerSuck.currentCapacity);
                 _depositTimer = 0f;
 
-                if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
+                if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
                 {
                     InputManager.Instance.GameControls.EnterShop.performed += OnClickedShop;
-                    if(_openShopCanvas)
+                    if (_openShopCanvas)
                         _openShopCanvas.SetActive(true);
                 }
                 return;
             }
 
             var loot = other.GetComponentInParent<Loot>();
-            if (loot && loot.isOwner && !IsAlreadyFlying(loot))
+            if (loot && (!loot.isSpawned || loot.isOwner) && !IsAlreadyFlying(loot))
             {
-                StartLootFlight(loot);
+                if (EconomyManager.Instance == null || !EconomyManager.Instance.IsSiloFull)
+                    StartLootFlight(loot);
             }
         }
-        
+
         private void OnTriggerExit(Collider other)
         {
             var playerSuck = other.GetComponentInParent<PlayerSuck>();
@@ -120,10 +154,10 @@ namespace ProgressiveSample
 
             _playerInRange = null;
 
-            if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
+            if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
             {
                 InputManager.Instance.GameControls.EnterShop.performed -= OnClickedShop;
-                if(_openShopCanvas)
+                if (_openShopCanvas)
                     _openShopCanvas.SetActive(false);
             }
         }
@@ -139,22 +173,41 @@ namespace ProgressiveSample
 
         private void Update()
         {
+            if (_fullSiloWarnCooldown > 0f)
+                _fullSiloWarnCooldown -= Time.deltaTime;
+
             ProcessDraining();
             ProcessFlyingLoot();
         }
 
         private void ProcessDraining()
         {
-            if (!_playerInRange)
+            if (!_playerInRange || _playerInRange.currentCapacity == 0)
             {
                 SetDepositing(false);
                 return;
             }
-    
-            if (_playerInRange.currentCapacity == 0)
+
+            var econ = EconomyManager.Instance;
+            if (econ != null)
             {
-                SetDepositing(false);
-                return;
+                // Reserve space for items already mid-air so Silo never overflows
+                double inFlightUnits = GetInFlightTotalUnits();
+                if (econ.TotalSiloStored + inFlightUnits >= econ.MaxSiloCapacity - 0.01)
+                {
+                    SetDepositing(false);
+                    if (_fullSiloWarnCooldown <= 0f)
+                    {
+                        _fullSiloWarnCooldown = 1.6f;
+                        FloatingTextManager.Spawn(
+                            transform.position + Vector3.up * 2.3f,
+                            "SILOZ PLIN! Mărește RPM sau Silozul",
+                            new Color(1f, 0.42f, 0.32f),
+                            1.05f,
+                            1.3f);
+                    }
+                    return;
+                }
             }
 
             SetDepositing(true);
@@ -165,26 +218,37 @@ namespace ProgressiveSample
             );
 
             _depositTimer += Time.deltaTime;
-    
+
             while (_depositTimer >= interval && _playerInRange.currentCapacity > 0)
             {
+                if (econ != null && (econ.TotalSiloStored + GetInFlightTotalUnits()) >= econ.MaxSiloCapacity - 0.01)
+                    break;
+
                 _depositTimer -= interval;
-        
                 var loot = _playerInRange.TakeOneLoot();
-                StartLootFlight(loot);
+                if (loot != null)
+                    StartLootFlight(loot);
             }
         }
-        
+
+        private double GetInFlightTotalUnits()
+        {
+            double sum = 0.0;
+            for (int i = 0; i < _flyingLoot.Count; i++)
+                sum += _flyingLoot[i].StackAmount;
+            return sum;
+        }
+
         private void SetDepositing(bool depositing)
         {
             if (_isDepositing == depositing)
                 return;
-    
+
             _isDepositing = depositing;
-    
+
             if (!PlayerCamera.TryGetLocal(out var cam))
                 return;
-    
+
             if (depositing)
                 cam.StartZoom();
             else
@@ -205,15 +269,15 @@ namespace ProgressiveSample
         {
             var rb = loot.rigidbody;
             if (rb)
-            {
                 rb.isKinematic = true;
-            }
 
             loot.ToggleColliders(false);
 
             _flyingLoot.Add(new FlyingLoot
             {
                 Loot = loot,
+                ResourceType = loot.resourceType,
+                StackAmount = loot.stackAmount,
                 StartPosition = loot.transform.position,
                 Progress = 0f,
                 SpiralAngle = Random.Range(0f, 360f)
@@ -223,12 +287,14 @@ namespace ProgressiveSample
         private void ProcessFlyingLoot()
         {
             _toRemoveIndices.Clear();
-            var basePos = transform.position;
+            Vector3 targetDropPos = MegaShredderController.Instance != null
+                ? MegaShredderController.Instance.HopperDropTarget
+                : transform.position + Vector3.up * 1.2f;
 
             for (int i = 0; i < _flyingLoot.Count; i++)
             {
                 var flying = _flyingLoot[i];
-                
+
                 if (flying.Loot == null)
                 {
                     _toRemoveIndices.Add(i);
@@ -240,32 +306,32 @@ namespace ProgressiveSample
 
                 if (flying.Progress >= 1f)
                 {
-                    Destroy(flying.Loot.gameObject);
+                    flying.Loot.DespawnLoot();
                     _toRemoveIndices.Add(i);
-                    OnAddLoot();
+                    OnLootDroppedIntoShredder(flying.ResourceType, flying.StackAmount);
                     continue;
                 }
 
                 float t = _flyCurve.Evaluate(flying.Progress);
-                var basePosition = Vector3.Lerp(flying.StartPosition, basePos, t);
-                
+                var basePosition = Vector3.Lerp(flying.StartPosition, targetDropPos, t);
+
                 float archOffset = Mathf.Sin(flying.Progress * Mathf.PI) * _archHeight;
                 basePosition.y += archOffset;
 
-                var toBase = (basePos - flying.StartPosition).normalized;
+                var toBase = (targetDropPos - flying.StartPosition).normalized;
                 var perpendicular = Vector3.Cross(toBase, Vector3.up).normalized;
                 if (perpendicular.sqrMagnitude < 0.01f)
                     perpendicular = Vector3.Cross(toBase, Vector3.right).normalized;
 
                 float spiralFalloff = 1f - flying.Progress;
                 var spiral = Quaternion.AngleAxis(flying.SpiralAngle, toBase) * perpendicular;
-                var spiralOffset = spiral * (spiralFalloff * 0.5f);
+                var spiralOffset = spiral * (spiralFalloff * 0.45f);
 
                 var wobble = Mathf.Sin(Time.time * _wobbleFrequency + flying.Loot.GetInstanceID()) * _wobbleAmplitude;
                 var wobbleOffset = perpendicular * (wobble * spiralFalloff);
 
                 flying.Loot.transform.position = basePosition + spiralOffset + wobbleOffset;
-                flying.Loot.transform.Rotate(Vector3.up, 360f * Time.deltaTime, Space.World);
+                flying.Loot.transform.Rotate(Vector3.up, 420f * Time.deltaTime, Space.World);
 
                 _flyingLoot[i] = flying;
             }
@@ -276,26 +342,35 @@ namespace ProgressiveSample
             }
         }
 
-        private void OnAddLoot()
+        private void OnLootDroppedIntoShredder(ResourceType type, double amount)
         {
             transform.TweenComplete();
-            transform.TweenPunchScale(Vector3.one * 0.1f, 0.15f);
-            if(InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
+            transform.TweenPunchScale(Vector3.one * 0.06f, 0.12f);
+            if (InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_pickupSounds, transform.position, Random.Range(_pitchRange.x, _pitchRange.y));
-            AddWood();
-        }
 
-        [ServerRpc]
-        private void AddWood()
-        {
-            _woodCount.value++;
+            if (EconomyManager.Instance != null)
+            {
+                double accepted = EconomyManager.Instance.DepositToSilo(type, amount);
+                if (accepted <= 0.001)
+                {
+                    // Fallback safety: never lose player's item if silo filled mid-flight
+                    var info = ResourceCatalog.Get(type);
+                    EconomyManager.Instance.AddCredits(amount * info.BaseValueCr, countAsIncome: true);
+                }
+            }
+            else if (isServer)
+            {
+                _woodCount.value += Mathf.Max(1, Mathf.RoundToInt((float)amount));
+            }
         }
 
 #if UNITY_EDITOR
-        [ServerRpc, PurrButton, ContextMenu("Give 100 Wood")]
-        private void Give100Wood()
+        [PurrButton, ContextMenu("Adaugă 500 Credite (Test)")]
+        private void Give500Credits()
         {
-            _woodCount.value += 100;
+            if (EconomyManager.Instance != null)
+                EconomyManager.Instance.AddCredits(500);
         }
 #endif
     }

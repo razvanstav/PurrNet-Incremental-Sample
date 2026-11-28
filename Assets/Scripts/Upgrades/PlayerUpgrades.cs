@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PurrNet;
 using UnityEngine;
 
@@ -9,49 +10,87 @@ namespace ProgressiveSample
         [SerializeField] private UpgradeDefinition[] _definitions;
         [SerializeField] private Base _base;
 
-        private readonly SyncVar<int> _levelDamage = new(0);
-        private readonly SyncVar<int> _levelDashDistance = new(0);
-        private readonly SyncVar<int> _levelMoveSpeed = new(0);
-        private readonly SyncVar<int> _levelInventorySpace = new(0);
-        private readonly SyncVar<int> _levelWoodPerTree = new(0);
-        private readonly SyncVar<int> _levelWinGame = new(0);
+        private readonly List<UpgradeDefinition> _allDefinitions = new();
+        private readonly Dictionary<UpgradeType, int> _levels = new();
+        private bool _catalogBuilt;
 
-        public static float Damage { get; private set; }
-        public static float DashDistance { get; private set; }
-        public static float MoveSpeed { get; private set; }
-        public static float InventorySpace { get; private set; }
-        public static float WoodPerTree { get; private set; }
+        // Player Harvesting & Movement Stats
+        public static float Damage { get; private set; } = 1f;
+        public static float DashDistance { get; private set; } = 14f;
+        public static float MoveSpeed { get; private set; } = 7f;
+        public static float InventorySpace { get; private set; } = 8f;
+        public static float WoodPerTree { get; private set; } = 2f;
+        public static float VacuumRange { get; private set; } = 8f;
+        public static float VacuumForceMultiplier { get; private set; } = 1f;
+        public static int PiercingTier { get; private set; } = 1;
+
+        // Mega-Shredder & Silo Stats
+        public static float ShredderRpm { get; private set; } = 60f;
+        public static float SiloCapacity { get; private set; } = 30f;
+        public static float ShredderBlades { get; private set; } = 1f;
+        public static float ShredValueMultiplier { get; private set; } = 1f;
+        public static float ShredCritChance { get; private set; } = 0.05f;
 
         public event Action onUpgradesChanged;
 
+        public IReadOnlyList<UpgradeDefinition> allDefinitions
+        {
+            get
+            {
+                EnsureCatalogBuilt();
+                return _allDefinitions;
+            }
+        }
+
         public UpgradeDefinition[] definitions => _definitions;
-        public bool gameWon => _levelWinGame.value > 0;
-        public int currentWood => _base != null ? _base.woodCount : 0;
+        public bool gameWon => GetLevel(UpgradeType.WinGame) > 0;
+
+        public BigDouble currentCredits => EconomyManager.Instance != null
+            ? EconomyManager.Instance.Credits
+            : new BigDouble(_base != null ? _base.woodCount : 0);
+
+        public int currentWood => currentCredits.ToIntSafe();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            Damage = 0f;
-            DashDistance = 0f;
-            MoveSpeed = 0f;
-            InventorySpace = 0f;
-            WoodPerTree = 0f;
+            Damage = 1f;
+            DashDistance = 14f;
+            MoveSpeed = 7f;
+            InventorySpace = 8f;
+            WoodPerTree = 2f;
+            VacuumRange = 8f;
+            VacuumForceMultiplier = 1f;
+            PiercingTier = 1;
+            ShredderRpm = 60f;
+            SiloCapacity = 30f;
+            ShredderBlades = 1f;
+            ShredValueMultiplier = 1f;
+            ShredCritChance = 0.05f;
+        }
+
+        private void Awake()
+        {
+            EnsureCatalogBuilt();
+            RefreshCache();
         }
 
         protected override void OnSpawned()
         {
             base.OnSpawned();
+            EnsureCatalogBuilt();
             InstanceHandler.RegisterInstance(this);
 
-            _levelDamage.onChangedWithOld += (_, __) => OnLevelChanged();
-            _levelDashDistance.onChangedWithOld += (_, __) => OnLevelChanged();
-            _levelMoveSpeed.onChangedWithOld += (_, __) => OnLevelChanged();
-            _levelInventorySpace.onChangedWithOld += (_, __) => OnLevelChanged();
-            _levelWoodPerTree.onChangedWithOld += (_, __) => OnLevelChanged();
-            _levelWinGame.onChangedWithOld += (_, __) => OnLevelChanged();
-            _base.onWoodChanged += _ => onUpgradesChanged?.Invoke();
+            if (_base != null)
+                _base.onWoodChanged += _ => onUpgradesChanged?.Invoke();
+
+            if (EconomyManager.Instance != null)
+                EconomyManager.Instance.OnCreditsChanged += _ => onUpgradesChanged?.Invoke();
 
             RefreshCache();
+
+            if (SaveManager.Instance != null)
+                SaveManager.Instance.LoadIfAvailable(this);
         }
 
         protected override void OnDespawned()
@@ -61,22 +100,161 @@ namespace ProgressiveSample
             ResetStatics();
         }
 
-        private void OnLevelChanged()
+        private void EnsureCatalogBuilt()
         {
-            RefreshCache();
-            onUpgradesChanged?.Invoke();
+            if (_catalogBuilt) return;
+            _catalogBuilt = true;
+
+            _allDefinitions.Clear();
+
+            // 1. Keep serialized definitions and localize titles to Romanian cleanly
+            UpgradeDefinition winDef = null;
+            if (_definitions != null)
+            {
+                for (int i = 0; i < _definitions.Length; i++)
+                {
+                    var def = _definitions[i];
+                    if (def == null) continue;
+
+                    LocalizeAndRebalanceBaseDef(def);
+                    if (def.upgradeType == UpgradeType.WinGame)
+                    {
+                        winDef = def;
+                        continue; // Place milestone capstone at the bottom of the list
+                    }
+
+                    _allDefinitions.Add(def);
+                }
+            }
+
+            // 2. Append Phase 1 Vacuum & Mega-Shredder Upgrades in Romanian
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Rază Aspirator (Vortex)",
+                UpgradeType.VacuumRange,
+                statBase: 8f, statMult: 1.4f, statPower: 1.0f,
+                costBase: 25f, costMult: 1.42f, maxLevel: 25, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Forță Tracțiune Aspirator",
+                UpgradeType.VacuumForce,
+                statBase: 1.0f, statMult: 0.25f, statPower: 1.05f,
+                costBase: 35f, costMult: 1.45f, maxLevel: 30, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Turație Tocător (RPM)",
+                UpgradeType.ShredderRpm,
+                statBase: 60f, statMult: 28f, statPower: 1.18f,
+                costBase: 18f, costMult: 1.38f));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Capacitate Siloz Brut",
+                UpgradeType.SiloCapacity,
+                statBase: 30f, statMult: 22f, statPower: 1.25f,
+                costBase: 22f, costMult: 1.36f));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Lame Paralele Tocător",
+                UpgradeType.ShredderBlades,
+                statBase: 1f, statMult: 1f, statPower: 1.0f,
+                costBase: 180f, costMult: 3.4f, maxLevel: 7, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Valoare & Crit Măcinare",
+                UpgradeType.ShredValue,
+                statBase: 1.0f, statMult: 0.35f, statPower: 1.15f,
+                costBase: 45f, costMult: 1.48f));
+
+            if (winDef != null)
+                _allDefinitions.Add(winDef);
+        }
+
+        private void AddIfMissing(UpgradeDefinition runtimeDef)
+        {
+            for (int i = 0; i < _allDefinitions.Count; i++)
+            {
+                if (_allDefinitions[i].upgradeType == runtimeDef.upgradeType)
+                    return;
+            }
+            _allDefinitions.Add(runtimeDef);
+        }
+
+        private static void LocalizeAndRebalanceBaseDef(UpgradeDefinition def)
+        {
+            switch (def.upgradeType)
+            {
+                case UpgradeType.Damage:
+                    def.title = "Forță Impact (Dash)";
+                    def.costBase = 12f;
+                    def.costMult = 1.38f;
+                    break;
+                case UpgradeType.DashDistance:
+                    def.title = "Propulsie Dash";
+                    def.costBase = 20f;
+                    def.costMult = 1.45f;
+                    def.maxLevel = 20;
+                    def.grantMilestoneEvery10 = false;
+                    break;
+                case UpgradeType.MoveSpeed:
+                    def.title = "Viteză Deplasare";
+                    def.costBase = 16f;
+                    def.costMult = 1.42f;
+                    def.maxLevel = 25;
+                    def.grantMilestoneEvery10 = false;
+                    break;
+                case UpgradeType.InventorySpace:
+                    def.title = "Capacitate Rucsac (Sloturi)";
+                    def.statBase = Mathf.Max(6f, def.statBase);
+                    def.costBase = 15f;
+                    def.costMult = 1.36f;
+                    break;
+                case UpgradeType.WoodPerTree:
+                    def.title = "Randament Recoltare (Cantitate)";
+                    def.statBase = Mathf.Max(2f, def.statBase);
+                    def.statMult = Mathf.Max(1.5f, def.statMult);
+                    def.statPower = 1.15f;
+                    def.costBase = 24f;
+                    def.costMult = 1.42f;
+                    break;
+                case UpgradeType.WinGame:
+                    def.title = "Pragul Francizei: 1,000,000 Cr";
+                    def.costBase = 1000000f;
+                    def.maxLevel = 1;
+                    def.grantMilestoneEvery10 = false;
+                    break;
+            }
         }
 
         private void RefreshCache()
         {
-            Damage = GetStatValue(UpgradeType.Damage);
-            DashDistance = GetStatValue(UpgradeType.DashDistance);
-            MoveSpeed = GetStatValue(UpgradeType.MoveSpeed);
-            InventorySpace = GetStatValue(UpgradeType.InventorySpace);
-            WoodPerTree = GetStatValue(UpgradeType.WoodPerTree);
+            EnsureCatalogBuilt();
+            Damage = Mathf.Max(1f, GetStatValue(UpgradeType.Damage));
+            DashDistance = Mathf.Max(8f, GetStatValue(UpgradeType.DashDistance));
+            MoveSpeed = Mathf.Max(5f, GetStatValue(UpgradeType.MoveSpeed));
+            InventorySpace = Mathf.Max(5f, GetStatValue(UpgradeType.InventorySpace));
+            WoodPerTree = Mathf.Max(1f, GetStatValue(UpgradeType.WoodPerTree));
+
+            VacuumRange = Mathf.Max(8f, GetStatValue(UpgradeType.VacuumRange));
+            VacuumForceMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.VacuumForce));
+            ShredderRpm = Mathf.Max(60f, GetStatValue(UpgradeType.ShredderRpm));
+            SiloCapacity = Mathf.Max(30f, GetStatValue(UpgradeType.SiloCapacity));
+            ShredderBlades = Mathf.Max(1f, GetStatValue(UpgradeType.ShredderBlades));
+            ShredValueMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.ShredValue));
+
+            int valLvl = GetLevel(UpgradeType.ShredValue);
+            ShredCritChance = Mathf.Clamp(0.05f + valLvl * 0.015f, 0.05f, 0.55f);
+            PiercingTier = Mathf.Max(1, 1 + GetLevel(UpgradeType.PiercingTier));
         }
 
-        public int GetLevel(UpgradeType type) => GetLevelVar(type).value;
+        public int GetLevel(UpgradeType type) =>
+            _levels.TryGetValue(type, out int lvl) ? lvl : 0;
+
+        public bool IsMaxed(UpgradeDefinition def)
+        {
+            if (def == null) return true;
+            int lvl = GetLevel(def.upgradeType);
+            if (def.upgradeType == UpgradeType.WinGame) return lvl > 0;
+            return def.maxLevel > 0 && lvl >= def.maxLevel;
+        }
 
         public float GetStatValue(UpgradeType type)
         {
@@ -86,46 +264,84 @@ namespace ProgressiveSample
 
         public UpgradeDefinition GetDefinition(UpgradeType type)
         {
-            for (int i = 0; i < _definitions.Length; i++)
-                if (_definitions[i] != null && _definitions[i].upgradeType == type)
-                    return _definitions[i];
+            EnsureCatalogBuilt();
+            for (int i = 0; i < _allDefinitions.Count; i++)
+                if (_allDefinitions[i] != null && _allDefinitions[i].upgradeType == type)
+                    return _allDefinitions[i];
             return null;
         }
 
-        [ServerRpc(requireOwnership: false)]
-        public void TryPurchaseUpgrade(UpgradeType type)
+        public void TryPurchaseUpgrade(UpgradeType type, int count = 1)
         {
             var def = GetDefinition(type);
             if (def == null) return;
 
-            int level = GetLevel(type);
-            if (type == UpgradeType.WinGame && level > 0) return;
+            int bought = 0;
+            int maxIterations = Mathf.Clamp(count, 1, 250);
 
-            int cost = def.GetCost(level);
-            if (!_base.TrySpendWood(cost)) return;
+            for (int i = 0; i < maxIterations; i++)
+            {
+                if (IsMaxed(def)) break;
 
-            GetLevelVar(type).value = level + 1;
+                int level = GetLevel(type);
+                BigDouble cost = def.GetCostBig(level);
 
-            if (type == UpgradeType.WinGame)
-                BroadcastWin();
+                bool paid = EconomyManager.Instance != null
+                    ? EconomyManager.Instance.TrySpendCredits(cost)
+                    : (_base != null && _base.TrySpendWood(cost.ToIntSafe()));
+
+                if (!paid) break;
+
+                _levels[type] = level + 1;
+                bought++;
+
+                if (type == UpgradeType.WinGame)
+                {
+                    if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
+                        shop.ShowWinPanel();
+                    break;
+                }
+            }
+
+            if (bought > 0)
+            {
+                RefreshCache();
+                onUpgradesChanged?.Invoke();
+            }
         }
 
-        [ObserversRpc(bufferLast: true)]
-        private void BroadcastWin()
+        public void CollectSavedLevels(List<SavedNodeLevel> targetList)
         {
-            if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
-                shop.ShowWinPanel();
+            if (targetList == null) return;
+            targetList.Clear();
+            foreach (var kvp in _levels)
+            {
+                if (kvp.Value > 0)
+                    targetList.Add(new SavedNodeLevel { id = (int)kvp.Key, level = kvp.Value });
+            }
         }
 
-        private SyncVar<int> GetLevelVar(UpgradeType type) => type switch
+        public void ApplySavedLevels(List<SavedNodeLevel> saved)
         {
-            UpgradeType.Damage => _levelDamage,
-            UpgradeType.DashDistance => _levelDashDistance,
-            UpgradeType.MoveSpeed => _levelMoveSpeed,
-            UpgradeType.InventorySpace => _levelInventorySpace,
-            UpgradeType.WoodPerTree => _levelWoodPerTree,
-            UpgradeType.WinGame => _levelWinGame,
-            _ => _levelDamage
-        };
+            _levels.Clear();
+            if (saved != null)
+            {
+                for (int i = 0; i < saved.Count; i++)
+                {
+                    if (Enum.IsDefined(typeof(UpgradeType), saved[i].id) && saved[i].level > 0)
+                        _levels[(UpgradeType)saved[i].id] = saved[i].level;
+                }
+            }
+
+            RefreshCache();
+            onUpgradesChanged?.Invoke();
+        }
+
+        public void ResetAllLevels()
+        {
+            _levels.Clear();
+            RefreshCache();
+            onUpgradesChanged?.Invoke();
+        }
     }
 }

@@ -9,14 +9,26 @@ namespace ProgressiveSample
         [SerializeField] private float _popForce = 5f;
         [SerializeField] private float _popUpwardBias = 0.5f;
         [SerializeField] private float _torqueForce = 10f;
-        
+
         private Rigidbody _rigidbody;
+        private Vector3 _baseLocalScale = Vector3.one;
+        private Renderer[] _renderers;
+        private ResourceType _resourceType = ResourceType.Wood;
+        private double _stackAmount = 1.0;
+        private int _compressionTier;
+
         public NetworkIdentity networkIdentity => this;
         public new Rigidbody rigidbody => _rigidbody;
+        public ResourceType resourceType => _resourceType;
+        public double stackAmount => _stackAmount;
+        public int compressionTier => _compressionTier;
+        public float weight => ResourceCatalog.Get(_resourceType).Weight;
 
         private void Awake()
         {
             _rigidbody = GetComponent<Rigidbody>();
+            _baseLocalScale = transform.localScale;
+            _renderers = GetComponentsInChildren<Renderer>(true);
         }
 
         protected override void OnPoolReset()
@@ -24,7 +36,52 @@ namespace ProgressiveSample
             gameObject.SetActive(true);
             _rigidbody.isKinematic = false;
             _rigidbody.useGravity = true;
+            _resourceType = ResourceType.Wood;
+            _stackAmount = 1.0;
+            _compressionTier = 0;
+            transform.localScale = _baseLocalScale;
+            ApplyCompressionVisuals();
             ToggleColliders(true);
+        }
+
+        public void ConfigureStack(ResourceType type, double amount, int tier)
+        {
+            _resourceType = type;
+            _stackAmount = System.Math.Max(0.1, amount);
+            _compressionTier = Mathf.Clamp(tier, 0, ResourceCatalog.CompressionTierScales.Length - 1);
+
+            float scaleMult = ResourceCatalog.CompressionTierScales[_compressionTier];
+            transform.localScale = _baseLocalScale * scaleMult;
+
+            if (_rigidbody != null)
+                _rigidbody.mass = Mathf.Max(0.5f, ResourceCatalog.Get(_resourceType).Weight);
+
+            ApplyCompressionVisuals();
+        }
+
+        private void ApplyCompressionVisuals()
+        {
+            if (_renderers == null || _renderers.Length == 0)
+                return;
+
+            Color rim = ResourceCatalog.CompressionTierRimColors[
+                Mathf.Clamp(_compressionTier, 0, ResourceCatalog.CompressionTierRimColors.Length - 1)];
+
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                var r = _renderers[i];
+                if (r == null) continue;
+                var mat = r.material;
+                MaterialPalette.SetEmission(mat, rim);
+            }
+        }
+
+        public void DespawnLoot()
+        {
+            if (isSpawned)
+                Despawn();
+            else
+                Destroy(gameObject);
         }
 
         public void Pop(Vector3 origin)
@@ -32,7 +89,7 @@ namespace ProgressiveSample
             Vector3 direction = (transform.position - origin).normalized;
             direction.y = Mathf.Abs(direction.y) + _popUpwardBias;
             direction.Normalize();
-            
+
             _rigidbody.AddForce(direction * _popForce, ForceMode.VelocityChange);
             _rigidbody.AddTorque(Random.insideUnitSphere * _torqueForce, ForceMode.VelocityChange);
         }
@@ -42,7 +99,7 @@ namespace ProgressiveSample
             Vector3 direction = Random.insideUnitSphere;
             direction.y = Mathf.Abs(direction.y) + _popUpwardBias;
             direction.Normalize();
-            
+
             _rigidbody.AddForce(direction * _popForce, ForceMode.VelocityChange);
             _rigidbody.AddTorque(Random.insideUnitSphere * _torqueForce, ForceMode.VelocityChange);
         }

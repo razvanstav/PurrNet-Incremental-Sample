@@ -4,12 +4,20 @@ namespace ProgressiveSample
 {
     public enum UpgradeType
     {
-        Damage,
-        DashDistance,
-        MoveSpeed,
-        InventorySpace,
-        WoodPerTree,
-        WinGame
+        Damage = 0,
+        DashDistance = 1,
+        MoveSpeed = 2,
+        InventorySpace = 3,
+        WoodPerTree = 4,
+        WinGame = 5,
+        // Extended Phase 1 Solo Incremental Stats
+        VacuumRange = 6,
+        VacuumForce = 7,
+        ShredderRpm = 8,
+        SiloCapacity = 9,
+        ShredderBlades = 10,
+        ShredValue = 11,
+        PiercingTier = 12
     }
 
     [CreateAssetMenu(menuName = "Upgrades/Upgrade Definition")]
@@ -19,21 +27,60 @@ namespace ProgressiveSample
         public UpgradeType upgradeType;
 
         [Header("Stat  ·  value = statBase + statMult * level ^ statPower")]
-        [Tooltip("The value at level 0 (no upgrades purchased). Set this to the base game value for the stat.")]
         public float statBase;
-        [Tooltip("Scales the per-level growth.")]
         public float statMult;
-        [Tooltip("Controls the growth curve. 1 = linear, 2 = quadratic, etc.")]
         public float statPower = 1f;
 
         [Header("Cost  ·  cost = ceil( costBase * costMult ^ level )")]
         public float costBase = 100f;
         public float costMult = 1.5f;
 
-        public int GetCost(int level) =>
-            Mathf.CeilToInt(costBase * Mathf.Pow(costMult, level));
+        [Header("Optional Limits & Milestones")]
+        public int maxLevel = 0; // 0 = unlimited
+        public bool grantMilestoneEvery10 = true;
 
-        public float GetStatValue(int level) =>
-            statBase + statMult * Mathf.Pow(level, statPower);
+        public int GetCost(int level) => GetCostBig(level).ToIntSafe();
+
+        public BigDouble GetCostBig(int level)
+        {
+            BigDouble raw = new BigDouble(costBase) * BigDouble.Pow(costMult, level);
+            return raw.Ceiling();
+        }
+
+        public float GetStatValue(int level)
+        {
+            float raw = statBase + statMult * Mathf.Pow(level, statPower);
+            if (grantMilestoneEvery10 && level >= 10 && upgradeType != UpgradeType.WinGame && upgradeType != UpgradeType.PiercingTier)
+            {
+                int milestones = level / 10;
+                raw *= Mathf.Pow(1.35f, milestones);
+            }
+            return raw;
+        }
+
+        public static UpgradeDefinition CreateRuntime(
+            string titleRo,
+            UpgradeType type,
+            float statBase,
+            float statMult,
+            float statPower,
+            float costBase,
+            float costMult,
+            int maxLevel = 0,
+            bool milestoneEvery10 = true)
+        {
+            var def = CreateInstance<UpgradeDefinition>();
+            def.name = $"RuntimeUpgrade_{type}";
+            def.title = titleRo;
+            def.upgradeType = type;
+            def.statBase = statBase;
+            def.statMult = statMult;
+            def.statPower = statPower;
+            def.costBase = costBase;
+            def.costMult = costMult;
+            def.maxLevel = maxLevel;
+            def.grantMilestoneEvery10 = milestoneEvery10;
+            return def;
+        }
     }
 }
