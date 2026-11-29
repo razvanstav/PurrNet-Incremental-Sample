@@ -18,7 +18,7 @@ namespace ProgressiveSample
         private EconomyManager _subscribedEconomy;
 
         // Player Harvesting & Movement Stats
-        public static float Damage { get; private set; } = 1f;
+        public static float Damage { get; private set; } = 5f;
         public static float DashDistance { get; private set; } = 14f;
         public static float MoveSpeed { get; private set; } = 7f;
         public static float InventorySpace { get; private set; } = 8f;
@@ -62,7 +62,7 @@ namespace ProgressiveSample
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            Damage = 1f;
+            Damage = 5f;
             DashDistance = 14f;
             MoveSpeed = 7f;
             InventorySpace = 8f;
@@ -278,6 +278,9 @@ namespace ProgressiveSample
             {
                 case UpgradeType.Damage:
                     def.title = "Forță Impact (Dash)";
+                    def.statBase = 5f;
+                    def.statMult = 3.5f;
+                    def.statPower = 1.65f;
                     def.costBase = 12f;
                     def.costMult = 1.38f;
                     break;

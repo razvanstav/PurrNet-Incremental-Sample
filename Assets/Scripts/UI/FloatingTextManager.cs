@@ -47,6 +47,12 @@ namespace ProgressiveSample
                 _pool.Enqueue(CreateInstance());
         }
 
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
+
         private void ResolveFont()
         {
             var anyTmp = FindFirstObjectByType<TMP_Text>();

@@ -83,11 +83,41 @@ namespace ProgressiveSample
             if (upgrades != null)
                 upgrades.ResetAllLevels();
 
+            if (PlayerSuck.LocalInstance != null)
+            {
+                PlayerSuck.LocalInstance.ClearCapturedItems();
+
+                // Return player safely near Base so prestiging from outer rings never strands them
+                Vector3 basePos = MegaShredderController.Instance != null
+                    ? MegaShredderController.Instance.transform.position
+                    : Vector3.zero;
+                Vector3 safePos = new(basePos.x, PlayerSuck.LocalInstance.transform.position.y, basePos.z - 4.2f);
+                if (PlayerSuck.LocalInstance.TryGetComponent<Rigidbody>(out var rb))
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.position = safePos;
+                }
+                else
+                {
+                    PlayerSuck.LocalInstance.transform.position = safePos;
+                }
+            }
+
+            var baseObj = FindFirstObjectByType<Base>();
+            if (baseObj != null)
+                baseObj.ClearFlyingLootForReset();
+
+            if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
+                shop.HideWinPanel();
+
             if (MegaShredderController.Instance != null)
                 MegaShredderController.Instance.ResetRuntimeState();
 
             if (DroneFleetManager.Instance != null)
                 DroneFleetManager.Instance.ResetFleet();
+
+            if (WorldEventManager.Instance != null)
+                WorldEventManager.Instance.ResetForPrestige();
 
             if (SaveManager.Instance != null)
                 SaveManager.Instance.SaveGame();
@@ -96,7 +126,7 @@ namespace ProgressiveSample
             {
                 FloatingTextManager.Spawn(
                     MegaShredderController.Instance.transform.position + Vector3.up * 2.5f,
-                    $"FRANCIZĂ NOUĂ! +{gainedShares.Format()} AC (x{econ.PrestigeGlobalMultiplier:F2})",
+                    $"FRANCIZĂ NOUĂ! +{gainedShares.Format()} AC (x{econ.PrestigeGlobalMultiplierBig.Format(2, false)})",
                     new Color(1.00f, 0.85f, 0.20f),
                     1.35f,
                     2.0f);

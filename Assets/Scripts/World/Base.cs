@@ -382,6 +382,17 @@ namespace ProgressiveSample
             }
         }
 
+        public void ClearFlyingLootForReset()
+        {
+            for (int i = 0; i < _flyingLoot.Count; i++)
+            {
+                if (_flyingLoot[i].Loot != null)
+                    _flyingLoot[i].Loot.DespawnLoot();
+            }
+            _flyingLoot.Clear();
+            SetDepositing(false);
+        }
+
         private void OnLootDroppedIntoShredder(ResourceType type, double amount)
         {
             transform.TweenComplete();

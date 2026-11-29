@@ -116,7 +116,7 @@ namespace ProgressiveSample
                     child.localPosition = new Vector3(0f, 2.75f, 0f);
                     var tmp = child.GetComponentInChildren<TMP_Text>(true);
                     if (tmp != null)
-                        tmp.text = "[E / TAB] TERMINAL";
+                        tmp.text = "[E / B] MAGAZIN";
                     continue;
                 }
 

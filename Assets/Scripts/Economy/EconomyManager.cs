@@ -62,7 +62,17 @@ namespace ProgressiveSample
 
         public bool IsSiloFull => TotalSiloStored >= MaxSiloCapacity - 0.001;
 
-        public double PrestigeGlobalMultiplier => 1.0 + _corporateShares.ToDouble() * ResearchManager.ShareBonusPerAc;
+        public BigDouble PrestigeGlobalMultiplierBig =>
+            BigDouble.One + (_corporateShares * ResearchManager.ShareBonusPerAc);
+
+        public double PrestigeGlobalMultiplier
+        {
+            get
+            {
+                double val = PrestigeGlobalMultiplierBig.ToDouble();
+                return double.IsNaN(val) || double.IsInfinity(val) ? double.MaxValue : val;
+            }
+        }
 
         public event Action<BigDouble> OnCreditsChanged;
         public event Action<long> OnResearchTokensChanged;
@@ -197,10 +207,8 @@ namespace ProgressiveSample
                 }
 
                 var info = ResourceCatalog.Get((ResourceType)i);
-                double unitValue = info.BaseValueCr
-                                   * shredValueMultiplier
-                                   * _marketMultipliers[i]
-                                   * PrestigeGlobalMultiplier;
+                BigDouble unitValue = new BigDouble(info.BaseValueCr * shredValueMultiplier * _marketMultipliers[i])
+                                      * PrestigeGlobalMultiplierBig;
 
                 totalEarned += new BigDouble(take) * unitValue;
             }
@@ -222,6 +230,52 @@ namespace ProgressiveSample
 
             OnSiloChanged?.Invoke();
             OnShredProcessed?.Invoke(totalEarned, triggeredCrit, researchGained);
+            return consumedTotal;
+        }
+
+        /// <summary>
+        /// Deterministic expected-value shredding used for offline progress so multi-hour hauls
+        /// don't swing wildly on a single crit coin flip.
+        /// </summary>
+        public double ConsumeAndShredOffline(
+            double maxUnits,
+            double shredValueMultiplier,
+            float critChance,
+            double critMultiplier,
+            out BigDouble totalEarned)
+        {
+            totalEarned = BigDouble.Zero;
+            if (maxUnits <= 0.0 || TotalSiloStored <= 0.0001)
+                return 0.0;
+
+            double remaining = maxUnits;
+            double consumedTotal = 0.0;
+            double expectedCritMult = 1.0 + Mathf.Clamp01(critChance) * Math.Max(0.0, critMultiplier - 1.0);
+            BigDouble prestigeMult = PrestigeGlobalMultiplierBig;
+
+            for (int i = _siloAmounts.Length - 1; i >= 0 && remaining > 0.0001; i--)
+            {
+                double avail = _siloAmounts[i];
+                if (avail <= 0.0001) continue;
+
+                double take = Math.Min(avail, remaining);
+                _siloAmounts[i] -= take;
+                if (_siloAmounts[i] < 0.0001) _siloAmounts[i] = 0.0;
+
+                remaining -= take;
+                consumedTotal += take;
+
+                var info = ResourceCatalog.Get((ResourceType)i);
+                BigDouble unitValue = new BigDouble(info.BaseValueCr * shredValueMultiplier * _marketMultipliers[i] * expectedCritMult)
+                                      * prestigeMult;
+                totalEarned += new BigDouble(take) * unitValue;
+            }
+
+            if (consumedTotal <= 0.0) return 0.0;
+
+            _totalItemsShredded += consumedTotal;
+            AddCredits(totalEarned, countAsIncome: false);
+            OnSiloChanged?.Invoke();
             return consumedTotal;
         }
 

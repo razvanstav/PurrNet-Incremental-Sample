@@ -37,13 +37,14 @@ namespace ProgressiveSample
         private static List<AudioClip> _cachedDefaultHitSounds;
         private bool _isDead;
         private bool _materialsCached;
+        private int _bonusMeteorJcReward;
 
         public static Loot DefaultLootPrefab => _cachedDefaultLootPrefab;
         public Loot dropPrefab => _dropPrefab;
         public List<AudioClip> hitSounds => _hitSounds;
         public ResourceType resourceType => _resourceType;
         public int maxHealth => _maxHealth;
-        public int currentHealth => isSpawned ? _health.value : _localHealth;
+        public int currentHealth => _localHealth;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
@@ -95,7 +96,7 @@ namespace ProgressiveSample
         {
             base.OnDespawned();
             transform.TweenKill();
-            if (InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
+            if (!_isDead && InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
                 spawner.OnResourceHarvested(gameObject);
         }
 
@@ -105,9 +106,16 @@ namespace ProgressiveSample
             DestroyCachedMaterials();
         }
 
-        public void ConfigureNode(ResourceType type, int maxHp, int piercingTier, double yieldMult, Loot dropTemplate = null)
+        public void ConfigureNode(
+            ResourceType type,
+            int maxHp,
+            int piercingTier,
+            double yieldMult,
+            Loot dropTemplate = null,
+            int bonusMeteorJcReward = 0)
         {
             _isDead = false;
+            _bonusMeteorJcReward = Mathf.Max(0, bonusMeteorJcReward);
             _resourceType = type;
             _maxHealth = Mathf.Max(1, maxHp);
             _localHealth = _maxHealth;
@@ -188,6 +196,8 @@ namespace ProgressiveSample
 
         public void OnDashHit(PlayerDash dash)
         {
+            if (WorldEventManager.Instance != null)
+                WorldEventManager.Instance.RegisterDashHit();
             ApplyDamage(dash.damage);
         }
 
@@ -201,42 +211,57 @@ namespace ProgressiveSample
             if (isSpawned)
                 GiveOwnership(localPlayer);
 
-            int effectiveDamage = rawDamage;
+            int effectiveDamage = Mathf.Max(1, rawDamage);
             bool resisted = PlayerUpgrades.PiercingTier < _requiredPiercingTier;
             if (resisted)
-            {
                 effectiveDamage = Mathf.Max(1, Mathf.RoundToInt(rawDamage * 0.10f));
+
+            // Always decrement local HP so solo/host damage is never blocked by PurrNet SyncVar ownership timing
+            if (_localHealth <= 0)
+                _localHealth = _maxHealth;
+            _localHealth -= effectiveDamage;
+            int remainingHp = Mathf.Max(0, _localHealth);
+
+            if (resisted)
+            {
                 FloatingTextManager.Spawn(
                     transform.position + Vector3.up * 1.4f,
-                    $"DURITATE! -{effectiveDamage} (Cere Penetrare {_requiredPiercingTier})",
-                    new Color(0.8f, 0.8f, 0.85f),
+                    $"DURITATE! -{effectiveDamage} ({remainingHp}/{_maxHealth}) • Cere Penetrare {_requiredPiercingTier}",
+                    new Color(0.85f, 0.85f, 0.90f),
                     0.85f,
                     0.95f);
             }
             else
             {
+                string label = remainingHp > 0
+                    ? $"-{effectiveDamage} ({remainingHp}/{_maxHealth})"
+                    : $"-{effectiveDamage}!";
+                Color dmgColor = remainingHp > 0
+                    ? new Color(1f, 0.92f, 0.7f)
+                    : new Color(0.55f, 1f, 0.65f);
                 FloatingTextManager.Spawn(
                     transform.position + Vector3.up * 1.35f,
-                    $"-{effectiveDamage}",
-                    new Color(1f, 0.92f, 0.7f),
-                    0.85f,
-                    0.65f);
+                    label,
+                    dmgColor,
+                    remainingHp > 0 ? 0.85f : 1.0f,
+                    0.70f);
             }
 
             if (isSpawned)
             {
-                _health.value -= effectiveDamage;
-                if (_health.value <= 0)
-                    Die();
+                int prevSynced = _health.value;
+                _health.value = remainingHp;
+                // If SyncVar rejected/deferred the write on this frame, still play local hit punch & flash
+                if (_health.value == prevSynced)
+                    PlayHitFeedback();
             }
             else
             {
-                // Procedural Ring 2-6 nodes are local/non-networked; track HP locally so PurrNet SyncVar never blocks writes
-                _localHealth -= effectiveDamage;
                 PlayHitFeedback();
-                if (_localHealth <= 0)
-                    Die();
             }
+
+            if (_localHealth <= 0)
+                Die();
         }
 
         [ContextMenu("Instant die"), PurrButton]
@@ -244,6 +269,12 @@ namespace ProgressiveSample
         {
             if (_isDead) return;
             _isDead = true;
+
+            if (_bonusMeteorJcReward > 0 && WorldEventManager.Instance != null)
+                WorldEventManager.Instance.NotifyBonusMeteorDestroyed(transform.position, _bonusMeteorJcReward);
+
+            if (ContractManager.Instance != null)
+                ContractManager.Instance.NotifyNodeHarvested(_bonusMeteorJcReward > 0);
 
             if (InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
                 spawner.OnResourceHarvested(gameObject);
@@ -257,7 +288,8 @@ namespace ProgressiveSample
             Loot template = _dropPrefab != null ? _dropPrefab : _cachedDefaultLootPrefab;
             if (template == null) return;
 
-            double totalYield = Math.Max(1.0, Math.Round(PlayerUpgrades.WoodPerTree * _yieldMultiplier));
+            double comboMult = WorldEventManager.Instance != null ? WorldEventManager.Instance.ComboYieldMultiplier : 1.0;
+            double totalYield = Math.Max(1.0, Math.Round(PlayerUpgrades.WoodPerTree * _yieldMultiplier * comboMult));
             var tiers = ResourceCatalog.CompressionTierMultipliers;
 
             // Find the lowest base tier that keeps physical spawned objects <= 12 per node

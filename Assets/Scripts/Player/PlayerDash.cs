@@ -28,12 +28,15 @@ namespace ProgressiveSample
         private Rigidbody _rb;
         private float _dashTimer;
         private int _originalLayer;
-        private List<Collider> _hitResources = new();
+        private readonly HashSet<IMineable> _hitResources = new();
+        private Vector3 _previousDashPosition;
         private float _lastDashTime;
         private GhostTrailEffect _ghostTrailEffect;
         private Vector3 _originalScale;
-        public int damage => Mathf.Max(1, (int)PlayerUpgrades.Damage);
+        public int damage => Mathf.Max(1, Mathf.RoundToInt(PlayerUpgrades.Damage));
         private float DashSpeed => PlayerUpgrades.DashDistance;
+        private float EffectiveCooldown => Mathf.Min(_cooldown, 0.45f);
+        private float EffectiveHitRadius => Mathf.Max(_detectionRadius, 0.85f);
 
         private void Awake()
         {
@@ -44,52 +47,66 @@ namespace ProgressiveSample
 
         public override bool CanEnter()
         {
-            return _lastDashTime + _cooldown < Time.time;
+            return _lastDashTime + EffectiveCooldown < Time.time;
         }
 
         public override void Enter()
         {
-            _ghostTrailEffect.StartSpawning();
+            if (_ghostTrailEffect)
+                _ghostTrailEffect.StartSpawning();
     
             if (_visuals)
                 _originalScale = _visuals.localScale;
 
-            _audioSource.PlayRandom(_dashSounds);
+            if (_audioSource)
+                _audioSource.PlayRandom(_dashSounds);
     
             if (!isOwner) return;
 
             _dashTimer = 0f;
             _lastDashTime = Time.time;
             _hitResources.Clear();
+            _previousDashPosition = _rb != null ? _rb.position : transform.position;
     
-            _collider.isTrigger = true;
+            if (_collider)
+                _collider.isTrigger = true;
+
+            DetectResources();
         }
 
         public override void Exit()
         {
-            _ghostTrailEffect.StopSpawning();
+            if (_ghostTrailEffect)
+                _ghostTrailEffect.StopSpawning();
     
             if (_visuals)
                 _visuals.localScale = _originalScale;
     
             if (!isOwner) return;
 
-            _rb.linearVelocity = Vector3.zero;
+            DetectResources();
+            if (_rb)
+                _rb.linearVelocity = Vector3.zero;
     
             TryEscapeOverlap();
-            _collider.isTrigger = false;
+            if (_collider)
+                _collider.isTrigger = false;
         }
         
         private void TryEscapeOverlap()
         {
-            var hits = Physics.OverlapSphere(_rb.position, _detectionRadius, _resourceLayer);
+            if (_rb == null) return;
+
+            Vector3 yOffset = Vector3.up * 0.65f;
+            int mask = _resourceLayer.value != 0 ? _resourceLayer.value : (1 << ProceduralNodeFactory.ResolveResourceLayer());
+            var hits = Physics.OverlapSphere(_rb.position + yOffset, _detectionRadius, mask);
             if (hits.Length == 0) return;
     
             Vector3 escapeDir = transform.forward;
             for (float dist = 0.1f; dist <= 2f; dist += 0.1f)
             {
                 Vector3 testPos = _rb.position + escapeDir * dist;
-                if (Physics.OverlapSphere(testPos, _detectionRadius, _resourceLayer).Length == 0)
+                if (Physics.OverlapSphere(testPos + yOffset, _detectionRadius, mask).Length == 0)
                 {
                     _rb.position = new Vector3(testPos.x, _rb.position.y, testPos.z);
                     return;
@@ -130,16 +147,25 @@ namespace ProgressiveSample
 
         private void DetectResources()
         {
-            var hits = Physics.OverlapSphere(_rb.position, _detectionRadius, _resourceLayer);
-            foreach (var hit in hits)
-            {
-                if (_hitResources.Contains(hit)) continue;
-                _hitResources.Add(hit);
+            if (_rb == null) return;
 
-                if (hit.TryGetComponent<IMineable>(out var mineable))
-                {
-                    mineable.OnDashHit(this);
-                }
+            Vector3 currentPos = _rb.position;
+            Vector3 yOffset = Vector3.up * 0.65f;
+            int mask = _resourceLayer.value != 0 ? _resourceLayer.value : (1 << ProceduralNodeFactory.ResolveResourceLayer());
+
+            // Swept capsule from previous frame to current position so fast dashes never tunnel past nodes
+            var hits = Physics.OverlapCapsule(_previousDashPosition + yOffset, currentPos + yOffset, EffectiveHitRadius, mask);
+            _previousDashPosition = currentPos;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var hit = hits[i];
+                if (hit == null) continue;
+
+                var mineable = hit.GetComponentInParent<IMineable>();
+                if (mineable == null || !_hitResources.Add(mineable)) continue;
+
+                mineable.OnDashHit(this);
             }
         }
     }

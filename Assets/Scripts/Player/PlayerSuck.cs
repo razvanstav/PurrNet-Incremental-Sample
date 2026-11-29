@@ -381,18 +381,36 @@ namespace ProgressiveSample
                 OnStopSuck(default);
         }
 
+        public void ClearCapturedItems()
+        {
+            ForceCancelSuck();
+            _capturedQueue.Clear();
+            onCapturedItemsChanged?.Invoke(0);
+        }
+
         public void ReleaseCapturedItems()
         {
             while (_capturedQueue.Count > 0)
             {
                 var item = _capturedQueue.Dequeue();
-                if (NetworkManager.main == null ||
-                    !NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData))
-                    continue;
-
+                Loot loot = null;
                 var offset = Random.insideUnitSphere * 0.5f;
-                var spawned = Instantiate(prefabData.prefab, transform.position + offset, Quaternion.identity);
-                if (spawned.TryGetComponent<Loot>(out var loot))
+
+                if (item.PrefabId >= 0 &&
+                    NetworkManager.main != null &&
+                    NetworkManager.main.prefabProvider != null &&
+                    NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData) &&
+                    prefabData.prefab != null)
+                {
+                    var spawned = Instantiate(prefabData.prefab, transform.position + offset, Quaternion.identity);
+                    loot = spawned.GetComponent<Loot>();
+                }
+                else if (BaseMineable.DefaultLootPrefab != null)
+                {
+                    loot = Instantiate(BaseMineable.DefaultLootPrefab, transform.position + offset, Quaternion.identity);
+                }
+
+                if (loot != null)
                     loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
             }
 

@@ -45,9 +45,11 @@ namespace ProgressiveSample
                 host.AddComponent<MarketManager>();
                 host.AddComponent<AlloyRefineryController>();
                 host.AddComponent<PrestigeManager>();
+                host.AddComponent<ContractManager>();
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
                 host.AddComponent<ProceduralWorldRings>();
+                host.AddComponent<WorldEventManager>();
                 host.AddComponent<DroneFleetManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
                 host.AddComponent<ResearchAndPrestigeUI>();

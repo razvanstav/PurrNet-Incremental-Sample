@@ -130,8 +130,8 @@ namespace ProgressiveSample
 
                 // Batch multiple alloys at higher refinery levels without draining everything instantly
                 int batchCount = Mathf.Clamp(1 + (refineryLevel - 1), 1, 5);
-                int affordableBatches = Mathf.FloorToInt((float)(available / recipe.InputUnits));
-                int crafted = Mathf.Min(batchCount, affordableBatches);
+                double rawAffordable = Math.Floor(available / recipe.InputUnits);
+                int crafted = (int)Math.Min(batchCount, Math.Max(0.0, rawAffordable));
                 if (crafted <= 0) continue;
 
                 double unitsUsed = crafted * recipe.InputUnits;
@@ -140,12 +140,13 @@ namespace ProgressiveSample
 
                 var resInfo = ResourceCatalog.Get(recipe.PrimaryInput);
                 double levelBonus = 1.0 + (refineryLevel - 1) * 0.20;
-                double unitVal = resInfo.BaseValueCr
-                                 * recipe.ValueMultiplierOverRaw
-                                 * levelBonus
-                                 * PlayerUpgrades.ShredValueMultiplier
-                                 * econ.GetMarketMultiplier(recipe.PrimaryInput)
-                                 * econ.PrestigeGlobalMultiplier;
+                BigDouble unitVal = new BigDouble(
+                                        resInfo.BaseValueCr
+                                        * recipe.ValueMultiplierOverRaw
+                                        * levelBonus
+                                        * PlayerUpgrades.ShredValueMultiplier
+                                        * econ.GetMarketMultiplier(recipe.PrimaryInput))
+                                    * econ.PrestigeGlobalMultiplierBig;
 
                 BigDouble payout = new BigDouble(taken) * unitVal;
                 econ.AddCredits(payout, countAsIncome: true);

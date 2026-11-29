@@ -30,6 +30,9 @@ namespace ProgressiveSample
         public List<SavedNodeLevel> researchLevels = new();
         public int prestigeCount;
         public long totalAlloysCrafted;
+        public int completedContracts;
+        public long nodesHarvested;
+        public long meteorsSmashed;
     }
 
     /// <summary>
@@ -192,6 +195,9 @@ namespace ProgressiveSample
                 if (AlloyRefineryController.Instance != null)
                     AlloyRefineryController.Instance.LoadStats(data.totalAlloysCrafted);
 
+                if (ContractManager.Instance != null)
+                    ContractManager.Instance.LoadState(data.completedContracts, data.nodesHarvested, data.meteorsSmashed);
+
                 if (upgrades != null && data.upgradeLevels != null)
                 {
                     upgrades.ApplySavedLevels(data.upgradeLevels);
@@ -244,16 +250,12 @@ namespace ProgressiveSample
                     EconomyManager.Instance.DepositToSilo(droneRes, toDeposit, allowSingleStackOverflow: true);
             }
 
-            EconomyManager.Instance.ConsumeAndShredFromSilo(
+            EconomyManager.Instance.ConsumeAndShredOffline(
                 maxProcessable,
                 PlayerUpgrades.ShredValueMultiplier,
                 PlayerUpgrades.ShredCritChance,
                 ResearchManager.CritDamageMultiplier,
-                out BigDouble earnedFromSilo,
-                out _,
-                out _,
-                out _,
-                ResearchManager.JcDropChanceOnCrit);
+                out BigDouble earnedFromSilo);
 
             if (earnedFromSilo > BigDouble.Zero)
             {
@@ -290,7 +292,10 @@ namespace ProgressiveSample
                     totalItemsShredded = econ.TotalItemsShredded,
                     siloAmounts = new double[ResourceCatalog.ResourceCount],
                     prestigeCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.PrestigeCount : 0,
-                    totalAlloysCrafted = AlloyRefineryController.Instance != null ? AlloyRefineryController.Instance.TotalAlloysCrafted : 0
+                    totalAlloysCrafted = AlloyRefineryController.Instance != null ? AlloyRefineryController.Instance.TotalAlloysCrafted : 0,
+                    completedContracts = ContractManager.Instance != null ? ContractManager.Instance.CompletedCount : 0,
+                    nodesHarvested = ContractManager.Instance != null ? ContractManager.Instance.NodesHarvested : 0,
+                    meteorsSmashed = ContractManager.Instance != null ? ContractManager.Instance.MeteorsSmashed : 0
                 };
 
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
@@ -364,6 +369,22 @@ namespace ProgressiveSample
 
             if (AlloyRefineryController.Instance != null)
                 AlloyRefineryController.Instance.ResetStats();
+
+            if (ContractManager.Instance != null)
+                ContractManager.Instance.ResetState();
+
+            if (WorldEventManager.Instance != null)
+                WorldEventManager.Instance.ResetForPrestige();
+
+            if (PlayerSuck.LocalInstance != null)
+                PlayerSuck.LocalInstance.ClearCapturedItems();
+
+            var baseObj = FindFirstObjectByType<Base>();
+            if (baseObj != null)
+                baseObj.ClearFlyingLootForReset();
+
+            if (PurrNet.InstanceHandler.TryGetInstance(out UpgradeShopView shop))
+                shop.HideWinPanel();
 
             if (MegaShredderController.Instance != null)
                 MegaShredderController.Instance.ResetRuntimeState();
