@@ -17,6 +17,7 @@ namespace ProgressiveSample
         private Rigidbody _rb;
         private Vector3 _currentVelocity;
         private Transform _audioSourceTransform;
+        private float _lastRecallTime = -10f;
 
         private void Awake()
         {
@@ -64,17 +65,84 @@ namespace ProgressiveSample
 
         private void Update()
         {
-            if(_audioSourceTransform)
+            if (_audioSourceTransform)
                 _audioSourceTransform.position = transform.position;
+
+            if (!isOwner) return;
+
+            ClampToWorldBoundary();
+            HandleBaseRecallHotkey();
+        }
+
+        private void ClampToWorldBoundary()
+        {
+            if (_rb == null) return;
+            Vector3 center = ProceduralWorldRings.Instance != null
+                ? ProceduralWorldRings.Instance.WorldCenter
+                : Vector3.zero;
+            Vector2 offset = new(_rb.position.x - center.x, _rb.position.z - center.z);
+            float maxR = BiomeRingCatalog.PlayerBoundaryRadius;
+            if (offset.sqrMagnitude > maxR * maxR)
+            {
+                offset = offset.normalized * maxR;
+                _rb.position = new Vector3(center.x + offset.x, _rb.position.y, center.z + offset.y);
+            }
+        }
+
+        private void HandleBaseRecallHotkey()
+        {
+            var kb = Keyboard.current;
+            if (kb == null || !kb.hKey.wasPressedThisFrame) return;
+            if (Time.unscaledTime - _lastRecallTime < 1.5f) return;
+
+            bool menuOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
+                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
+                            (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
+            if (menuOpen) return;
+
+            Vector3 center = ProceduralWorldRings.Instance != null
+                ? ProceduralWorldRings.Instance.WorldCenter
+                : Vector3.zero;
+            Vector3 targetPos = new(center.x, _rb != null ? _rb.position.y : transform.position.y, center.z - 4.5f);
+
+            if ((transform.position - targetPos).sqrMagnitude < 16f)
+                return;
+
+            _lastRecallTime = Time.unscaledTime;
+            if (_suckState != null)
+                _suckState.ForceCancelSuck();
+            if (machine != null && !isCurrentState)
+                machine.SetState(this);
+
+            _currentVelocity = Vector3.zero;
+            if (_rb != null)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                _rb.position = targetPos;
+            }
+            else
+            {
+                transform.position = targetPos;
+            }
+
+            WorldVfxManager.SpawnTeleportBurst(targetPos, new Color(0.24f, 0.90f, 1.00f));
+            ProceduralAudioBank.PlayWarp();
+
+            FloatingTextManager.Spawn(
+                targetPos + Vector3.up * 2.2f,
+                "⚡ TELEPORT LA BAZĂ",
+                new Color(0.32f, 0.88f, 1.00f),
+                1.10f,
+                1.25f);
         }
 
         private float MoveSpeed => PlayerUpgrades.MoveSpeed;
 
-        public void HandlePlayerMovement(bool movement = true, bool rotation = true)
+        public void HandlePlayerMovement(bool movement = true, bool rotation = true, float speedMultiplier = 1f)
         {
             Vector2 input = InputManager.Instance.GameControls.Move.ReadValue<Vector2>();
             Vector3 targetDirection = new Vector3(input.x, 0f, input.y).normalized;
-            Vector3 targetVelocity = targetDirection * MoveSpeed;
+            Vector3 targetVelocity = targetDirection * (MoveSpeed * speedMultiplier);
 
             float accel = targetDirection.sqrMagnitude > 0.01f ? _acceleration : _deceleration;
             _currentVelocity = Vector3.MoveTowards(_currentVelocity, targetVelocity, accel * Time.deltaTime);

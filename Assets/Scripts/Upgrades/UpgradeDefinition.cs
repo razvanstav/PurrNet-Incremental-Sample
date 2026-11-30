@@ -21,7 +21,10 @@ namespace ProgressiveSample
         // Phase 3 Autonomous Drone Fleet Stats
         DroneCount = 13,
         DroneSpeed = 14,
-        DroneRingReach = 15
+        DroneRingReach = 15,
+        // Phase 6 Shockwave Cleave & Field Extraction Relays
+        ShockwaveRadius = 16,
+        FieldRelayCount = 17
     }
 
     [CreateAssetMenu(menuName = "Upgrades/Upgrade Definition")]
@@ -58,7 +61,8 @@ namespace ProgressiveSample
                 upgradeType != UpgradeType.WinGame &&
                 upgradeType != UpgradeType.PiercingTier &&
                 upgradeType != UpgradeType.DroneCount &&
-                upgradeType != UpgradeType.DroneRingReach)
+                upgradeType != UpgradeType.DroneRingReach &&
+                upgradeType != UpgradeType.FieldRelayCount)
             {
                 int milestones = level / 10;
                 raw *= Mathf.Pow(1.35f, milestones);

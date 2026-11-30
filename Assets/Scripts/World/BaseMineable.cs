@@ -205,8 +205,13 @@ namespace ProgressiveSample
         {
             if (_isDead) return;
 
-            if (InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
+            if (_resourceType == ResourceType.Wood && InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_hitSounds, transform.position);
+            else
+                ProceduralAudioBank.PlayMaterialHit(_resourceType);
+
+            WorldVfxManager.SpawnHitBurst(transform.position, _resourceType, count: 6);
+            PlayerCamera.TriggerShake(0.08f, 0.11f);
 
             if (isSpawned)
                 GiveOwnership(localPlayer);
@@ -270,6 +275,11 @@ namespace ProgressiveSample
             if (_isDead) return;
             _isDead = true;
 
+            bool isMegaOrMeteor = _bonusMeteorJcReward > 0 || transform.localScale.x >= 1.75f;
+            WorldVfxManager.SpawnShatterBurst(transform.position, _resourceType, isMegaOrMeteor);
+            ProceduralAudioBank.PlayNodeShatter(isMegaOrMeteor);
+            PlayerCamera.TriggerShake(isMegaOrMeteor ? 0.30f : 0.14f, isMegaOrMeteor ? 0.26f : 0.14f);
+
             if (_bonusMeteorJcReward > 0 && WorldEventManager.Instance != null)
                 WorldEventManager.Instance.NotifyBonusMeteorDestroyed(transform.position, _bonusMeteorJcReward);
 
@@ -280,6 +290,30 @@ namespace ProgressiveSample
                 spawner.OnResourceHarvested(gameObject);
 
             SpawnCompressedDrops();
+            Destroy(gameObject);
+        }
+
+        /// <summary>
+        /// Allows autonomous Harvest Drones to visibly pulse and cleanly harvest real world nodes
+        /// without spawning duplicate ground drops (the drone beams cargo straight into its pod).
+        /// </summary>
+        public void PlayDroneLaserHitFeedback()
+        {
+            if (_isDead) return;
+            PlayHitFeedback();
+        }
+
+        public void HarvestByDrone()
+        {
+            if (_isDead) return;
+            _isDead = true;
+
+            bool isMega = transform.localScale.x >= 1.75f;
+            WorldVfxManager.SpawnShatterBurst(transform.position, _resourceType, isMega);
+
+            if (InstanceHandler.TryGetInstance(out ResourceSpawner spawner))
+                spawner.OnResourceHarvested(gameObject);
+
             Destroy(gameObject);
         }
 

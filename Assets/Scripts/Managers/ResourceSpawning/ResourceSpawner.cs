@@ -179,16 +179,18 @@ namespace ProgressiveSample
         private void BurstSpawnAroundPlayer(Transform player)
         {
             Vector3 playerPos = player.position;
-            int cellRadius = Mathf.CeilToInt(spawnRadius / minSpacing);
+            // Instant burst fills the immediate viewport; ProcessSpawning smoothly streams the outer ring
+            float burstRadius = Mathf.Min(spawnRadius, 52f);
+            int cellRadius = Mathf.CeilToInt(burstRadius / minSpacing);
             Vector2Int playerCell = WorldToCell(playerPos);
-            float spawnRadiusSqr = spawnRadius * spawnRadius;
+            float burstRadiusSqr = burstRadius * burstRadius;
 
             for (int x = -cellRadius; x <= cellRadius; x++)
             {
                 for (int z = -cellRadius; z <= cellRadius; z++)
                 {
                     Vector2Int cell = new Vector2Int(playerCell.x + x, playerCell.y + z);
-                    if ((CellToWorld(cell) - playerPos).sqrMagnitude > spawnRadiusSqr)
+                    if ((CellToWorld(cell) - playerPos).sqrMagnitude > burstRadiusSqr)
                         continue;
                     TrySpawnAtCell(cell);
                 }
@@ -272,7 +274,21 @@ namespace ProgressiveSample
             if (IsInExclusionZone(position)) return false;
 
             float distFromCenter = new Vector2(position.x - _worldCenter.x, position.z - _worldCenter.z).magnitude;
+            if (distFromCenter > BiomeRingCatalog.WorldOuterRadius - 4f)
+                return false;
+
             BiomeRingInfo ring = BiomeRingCatalog.SampleSpawnRing(distFromCenter, Random.value);
+
+            float depth = BiomeRingCatalog.GetDepthProgress(ring, distFromCenter);
+            bool isMega = depth >= 0.28f && Random.value < Mathf.Lerp(0.05f, 0.14f, depth);
+            float depthScale = BiomeRingCatalog.GetDepthScaleMultiplier(ring, distFromCenter) * (isMega ? 1.42f : 1f);
+            int finalHp = Mathf.Max(1, Mathf.RoundToInt(
+                ring.NodeMaxHealth *
+                BiomeRingCatalog.GetDepthHealthMultiplier(ring, distFromCenter) *
+                (isMega ? 2.2f : 1f)));
+            double finalYield = ring.YieldMultiplier *
+                BiomeRingCatalog.GetDepthYieldMultiplier(ring, distFromCenter) *
+                (isMega ? 3.0 : 1.0);
 
             Vector3 jitter = new Vector3(
                 Random.Range(-minSpacing * 0.4f, minSpacing * 0.4f),
@@ -292,15 +308,23 @@ namespace ProgressiveSample
                 if (prefab == null) return false;
 
                 instance = Instantiate(prefab, finalPos, layer.GetRotation(finalPos));
-                instance.transform.localScale = layer.GetScale(finalPos);
+                instance.transform.localScale = layer.GetScale(finalPos) * depthScale;
+
+                if (isMega)
+                    ProceduralNodeFactory.AttachMegaHalo(instance.transform, ring.FrontierGlowColor, _resourceLayer);
+
+                if (instance.TryGetComponent<BaseMineable>(out var treeMineable))
+                    treeMineable.ConfigureNode(ResourceType.Wood, finalHp, ring.RequiredPiercingTier, finalYield);
             }
             else
             {
                 if (!IsPositionClear(position, ring.MinSpacing)) return false;
                 Loot lootTemplate = _defaultLootPrefab != null ? _defaultLootPrefab : BaseMineable.DefaultLootPrefab;
-                float nodeScale = Random.Range(0.88f, 1.20f);
+                float nodeScale = Random.Range(0.88f, 1.18f) * depthScale;
                 Quaternion nodeRot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
-                instance = ProceduralNodeFactory.SpawnRingNode(ring, finalPos, nodeRot, nodeScale, lootTemplate, _resourceLayer);
+                instance = ProceduralNodeFactory.SpawnRingNode(
+                    ring, finalPos, nodeRot, nodeScale, lootTemplate, _resourceLayer,
+                    finalHp, finalYield, isMega);
             }
 
             _occupiedCells.Add(cell);

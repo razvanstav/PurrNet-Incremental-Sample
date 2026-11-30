@@ -89,12 +89,13 @@ namespace ProgressiveSample
             },
             new()
             {
-                Title = "2 · ASPIRATOR",
+                Title = "2 · VORTEX & ȘOC",
                 Accent = new Color(0.22f, 0.74f, 0.97f, 1f),
                 Items = new[]
                 {
                     (UpgradeType.VacuumRange, "RAZĂ VORTEX"),
                     (UpgradeType.VacuumForce, "TRACȚIUNE"),
+                    (UpgradeType.ShockwaveRadius, "UNDĂ ȘOC DASH"),
                     (UpgradeType.WinGame, "CONTRACT 1M")
                 }
             },
@@ -112,13 +113,14 @@ namespace ProgressiveSample
             },
             new()
             {
-                Title = "4 · DRONE",
+                Title = "4 · AUTOMATIZARE",
                 Accent = new Color(0.20f, 0.83f, 0.60f, 1f),
                 Items = new[]
                 {
                     (UpgradeType.DroneCount, "FLOTĂ DRONE"),
                     (UpgradeType.DroneSpeed, "LASER & VITEZĂ"),
-                    (UpgradeType.DroneRingReach, "RADAR INELE")
+                    (UpgradeType.DroneRingReach, "RADAR INELE"),
+                    (UpgradeType.FieldRelayCount, "RELEE CÂMP [G]")
                 }
             }
         };
@@ -280,6 +282,8 @@ namespace ProgressiveSample
 
             if (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen)
                 ResearchAndPrestigeUI.Instance.Hide();
+            if (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen)
+                SettingsModalUI.Instance.Hide();
             if (PlayerSuck.LocalInstance != null)
                 PlayerSuck.LocalInstance.ForceCancelSuck();
 
@@ -295,7 +299,8 @@ namespace ProgressiveSample
             if (_tacticalRoot) _tacticalRoot.SetActive(false);
             _selectedColumn = -1;
 
-            bool otherModalOpen = ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen;
+            bool otherModalOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
+                                  (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
             if (!otherModalOpen && InputManager.Instance != null)
                 InputManager.Instance.EnableGameControls();
         }
@@ -390,9 +395,9 @@ namespace ProgressiveSample
             // Tab 1: MAGAZIN (Active)
             var tabShop = CreateBox(header.transform, "TabShop",
                 new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                new Vector2(16f, 0f), new Vector2(185f, 0f),
+                new Vector2(16f, 0f), new Vector2(158f, 0f),
                 new Color(0.14f, 0.17f, 0.23f, 1f));
-            var tabShopTxt = CreateText(tabShop.transform, "Label", "MAGAZIN  [TAB]", 15.5f, TextAlignmentOptions.Center);
+            var tabShopTxt = CreateText(tabShop.transform, "Label", "MAGAZIN  [TAB]", 14.5f, TextAlignmentOptions.Center);
             tabShopTxt.color = new Color(0.98f, 0.78f, 0.25f);
             Stretch(tabShopTxt.rectTransform, 0f, 0f, 0f, 0f);
             var tabShopBar = CreateBox(tabShop.transform, "ActiveBar",
@@ -404,20 +409,34 @@ namespace ProgressiveSample
             // Tab 2: LABORATOR [R] (Instant Switch)
             var tabLabBtn = CreateButton(header.transform, "TabLabBtn", "LABORATOR  [R]",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(209f, 0f), new Vector2(185f, 44f),
+                new Vector2(180f, 0f), new Vector2(162f, 44f),
                 new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabLabTxt);
             tabLabTxt.color = new Color(0.68f, 0.78f, 0.90f);
+            tabLabTxt.fontSize = 14f;
             tabLabBtn.onClick.AddListener(() =>
             {
                 if (ResearchAndPrestigeUI.Instance != null)
                     ResearchAndPrestigeUI.Instance.Show();
             });
 
+            // Tab 3: SETĂRI [O] (Instant Switch)
+            var tabSetBtn = CreateButton(header.transform, "TabSettingsBtn", "SETĂRI  [O]",
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(348f, 0f), new Vector2(132f, 44f),
+                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabSetTxt);
+            tabSetTxt.color = new Color(0.68f, 0.78f, 0.90f);
+            tabSetTxt.fontSize = 14f;
+            tabSetBtn.onClick.AddListener(() =>
+            {
+                if (SettingsModalUI.Instance != null)
+                    SettingsModalUI.Instance.Show();
+            });
+
             // Center Wallet Chip
-            _walletText = CreateText(header.transform, "Wallet", "0 Cr  •  0 JC", 17f, TextAlignmentOptions.Center);
+            _walletText = CreateText(header.transform, "Wallet", "0 Cr  •  0 JC", 16f, TextAlignmentOptions.Center);
             var wRt = _walletText.rectTransform;
-            wRt.anchorMin = new Vector2(0.34f, 0f);
-            wRt.anchorMax = new Vector2(0.76f, 1f);
+            wRt.anchorMin = new Vector2(0.41f, 0f);
+            wRt.anchorMax = new Vector2(0.81f, 1f);
             wRt.offsetMin = Vector2.zero;
             wRt.offsetMax = Vector2.zero;
 
@@ -594,9 +613,12 @@ namespace ProgressiveSample
             {
                 long jc = econ != null ? econ.ResearchTokens : 0;
                 string acPart = econ != null && econ.CorporateShares > BigDouble.Zero
-                    ? $"   •   <color=#FFD166>{econ.CorporateShares.Format()} AC (x{econ.PrestigeGlobalMultiplierBig.Format(2, false)})</color>"
+                    ? $"  •  <color=#FFD166>{econ.CorporateShares.Format()} AC</color>"
                     : "";
-                _walletText.text = $"<color=#FBBF24>{credits.Format()} Cr</color>   •   <color=#38BDF8>{jc} JC</color>{acPart}";
+                string fmPart = econ != null && econ.CoreShards > BigDouble.Zero
+                    ? $"  •  <color=#C084FC>{econ.CoreShards.Format()} FM</color>"
+                    : "";
+                _walletText.text = $"<color=#FBBF24>{credits.Format()} Cr</color>  •  <color=#38BDF8>{jc} JC</color>{acPart}{fmPart}";
             }
 
             // Highlight keyboard-selected column
@@ -727,6 +749,7 @@ namespace ProgressiveSample
                     return $"Inel {reach}";
                 }
                 case UpgradeType.DroneCount:
+                case UpgradeType.FieldRelayCount:
                     return $"{Mathf.RoundToInt(value)}";
                 case UpgradeType.ShredValue:
                 case UpgradeType.DroneSpeed:
@@ -735,6 +758,7 @@ namespace ProgressiveSample
                 case UpgradeType.ShredderRpm:
                     return $"{Mathf.RoundToInt(value)}";
                 case UpgradeType.VacuumRange:
+                case UpgradeType.ShockwaveRadius:
                     return $"{value:F1}m";
                 default:
                     if (value >= 1000f)

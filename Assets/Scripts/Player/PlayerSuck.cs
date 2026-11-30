@@ -11,6 +11,7 @@ namespace ProgressiveSample
     public class PlayerSuck : StateNode
     {
         public static PlayerSuck LocalInstance { get; private set; }
+        public static bool AutoMagnetEnabled { get; set; } = true;
 
         [SerializeField] private PlayerMovement _playerMovement;
 
@@ -58,6 +59,10 @@ namespace ProgressiveSample
         private Transform _suckPoint;
         private Vector3 _originalScale;
         private int _fallbackLootPrefabId = -1;
+        private Transform _vortexConeRoot;
+        private readonly Transform[] _vortexRibs = new Transform[3];
+        private Material _vortexMat;
+        private Mesh _vortexConeMesh;
 
         private struct SuckingState
         {
@@ -116,6 +121,8 @@ namespace ProgressiveSample
             if (LocalInstance == this)
                 LocalInstance = null;
             onCapturedItemsChanged -= OnItemsChanged;
+            if (_vortexMat != null) Destroy(_vortexMat);
+            if (_vortexConeMesh != null) Destroy(_vortexConeMesh);
         }
 
         private void OnItemsChanged(int newCount)
@@ -133,6 +140,9 @@ namespace ProgressiveSample
             InputManager.Instance.GameControls.Suck.canceled += OnStopSuck;
             _visual.TweenComplete();
             _visual.TweenScale(_squishScale, _squishTime);
+            EnsureVortexVisualBuilt();
+            if (_vortexConeRoot != null)
+                _vortexConeRoot.gameObject.SetActive(true);
         }
 
         public override void Exit()
@@ -143,21 +153,171 @@ namespace ProgressiveSample
             ReleaseAllBeingSucked();
             _visual.TweenComplete();
             _visual.TweenScale(_originalScale, _squishTime);
+            if (_vortexConeRoot != null)
+                _vortexConeRoot.gameObject.SetActive(false);
         }
 
         public override void StateUpdate()
         {
             base.StateUpdate();
-            _playerMovement.HandlePlayerMovement(false, true);
+            // Smooth 62% movement speed while actively vacuuming so harvesting stays fluid on the 5 km map
+            _playerMovement.HandlePlayerMovement(true, true, 0.62f);
+            UpdateVortexVisual();
+        }
+
+        private void EnsureVortexVisualBuilt()
+        {
+            if (_vortexConeRoot != null) return;
+
+            var rootGo = new GameObject("VacuumVortexVisual");
+            rootGo.transform.SetParent(transform, false);
+            rootGo.transform.localPosition = new Vector3(0f, 0.14f, 0f);
+            _vortexConeRoot = rootGo.transform;
+
+            _vortexMat = MaterialPalette.CreateDynamic(
+                new Color(0.18f, 0.88f, 1.00f),
+                0.85f,
+                0.15f,
+                new Color(0.14f, 0.72f, 0.92f));
+
+            // Glowing ground wedge outline showing exact vacuum reach & cone angle
+            _vortexConeMesh = BuildConeEdgeMesh(_coneAngle, 14);
+            var mf = rootGo.AddComponent<MeshFilter>();
+            mf.sharedMesh = _vortexConeMesh;
+            var mr = rootGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = _vortexMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            // 3 animated suction rib arcs streaming inward toward the player
+            for (int i = 0; i < _vortexRibs.Length; i++)
+            {
+                var ribGo = new GameObject($"SuctionArc_{i}");
+                ribGo.transform.SetParent(_vortexConeRoot, false);
+                var rMf = ribGo.AddComponent<MeshFilter>();
+                rMf.sharedMesh = ProceduralMeshKit.GetPylonHaloMesh();
+                var rMr = ribGo.AddComponent<MeshRenderer>();
+                rMr.sharedMaterial = _vortexMat;
+                rMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rMr.receiveShadows = false;
+                _vortexRibs[i] = ribGo.transform;
+            }
+        }
+
+        private void UpdateVortexVisual()
+        {
+            if (_vortexConeRoot == null) return;
+            float range = EffectiveConeRange;
+            _vortexConeRoot.localScale = new Vector3(range, 1f, range);
+
+            float sinHalf = Mathf.Sin(_coneAngle * Mathf.Deg2Rad);
+            for (int i = 0; i < _vortexRibs.Length; i++)
+            {
+                var rib = _vortexRibs[i];
+                if (rib == null) continue;
+                // Stream inward from 1.0 (outer edge) -> 0.12 (player mouth)
+                float phase = 1f - ((Time.time * 1.45f + i / (float)_vortexRibs.Length) % 1f);
+                float zNorm = Mathf.Lerp(0.14f, 0.96f, phase);
+                float widthNorm = Mathf.Max(0.08f, zNorm * sinHalf * 0.72f);
+                rib.localPosition = new Vector3(0f, 0.22f, zNorm);
+                rib.localScale = new Vector3(widthNorm, 0.24f, 0.04f);
+            }
+        }
+
+        private static Mesh BuildConeEdgeMesh(float halfAngleDeg, int arcSegments)
+        {
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
+
+            float halfRad = halfAngleDeg * Mathf.Deg2Rad;
+            float bandWidth = 0.045f;
+
+            // Outer arc ribbon at r = 1.0
+            for (int i = 0; i < arcSegments; i++)
+            {
+                float a0 = Mathf.Lerp(-halfRad, halfRad, i / (float)arcSegments);
+                float a1 = Mathf.Lerp(-halfRad, halfRad, (i + 1) / (float)arcSegments);
+                Vector3 i0 = new(Mathf.Sin(a0) * (1f - bandWidth), 0f, Mathf.Cos(a0) * (1f - bandWidth));
+                Vector3 i1 = new(Mathf.Sin(a1) * (1f - bandWidth), 0f, Mathf.Cos(a1) * (1f - bandWidth));
+                Vector3 o0 = new(Mathf.Sin(a0), 0f, Mathf.Cos(a0));
+                Vector3 o1 = new(Mathf.Sin(a1), 0f, Mathf.Cos(a1));
+                AddQuadUp(verts, norms, tris, i0, o0, o1, i1);
+            }
+
+            // Left & right side boundary rails from player to outer arc
+            AddSideRail(verts, norms, tris, -halfRad, bandWidth * 0.65f);
+            AddSideRail(verts, norms, tris, halfRad, bandWidth * 0.65f);
+
+            var mesh = new Mesh { name = "VacuumConeOutline" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddSideRail(List<Vector3> verts, List<Vector3> norms, List<int> tris, float angleRad, float halfThick)
+        {
+            Vector3 dir = new(Mathf.Sin(angleRad), 0f, Mathf.Cos(angleRad));
+            Vector3 perp = new(dir.z, 0f, -dir.x);
+            Vector3 a = dir * 0.08f - perp * halfThick;
+            Vector3 b = dir * 0.08f + perp * halfThick;
+            Vector3 c = dir + perp * halfThick;
+            Vector3 d = dir - perp * halfThick;
+            AddQuadUp(verts, norms, tris, a, d, c, b);
+        }
+
+        private static void AddQuadUp(List<Vector3> verts, List<Vector3> norms, List<int> tris, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            int idx = verts.Count;
+            verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+            norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up);
+            tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+            tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
         }
 
         private void FixedUpdate()
         {
-            if (!isCurrentState) return;
             if (!isOwner) return;
 
-            DetectSuckables();
-            ProcessSucking();
+            if (isCurrentState)
+            {
+                DetectSuckables();
+                ProcessSucking();
+            }
+            else if (AutoMagnetEnabled && currentCapacity < maxCapacity)
+            {
+                ProcessPassiveMagnet();
+            }
+        }
+
+        private void ProcessPassiveMagnet()
+        {
+            float magnetRadius = Mathf.Clamp(2.5f + (EffectiveConeRange - 8f) * 0.08f, 2.5f, 5.2f);
+            int count = Physics.OverlapSphereNonAlloc(_suckPoint.position, magnetRadius, _overlapResults, _suckableLayers);
+            Vector3 targetPos = _suckPoint.position;
+
+            for (int i = 0; i < count && currentCapacity < maxCapacity; i++)
+            {
+                var col = _overlapResults[i];
+                if (col == null) continue;
+                var suckable = col.GetComponentInParent<ISuckable>();
+                if (suckable == null) continue;
+                var rb = suckable.rigidbody;
+                if (rb == null || rb.isKinematic || !rb.gameObject.activeInHierarchy) continue;
+
+                Vector3 toPlayer = targetPos - rb.position;
+                float dist = toPlayer.magnitude;
+                if (dist <= 1.35f)
+                {
+                    CaptureItem(suckable);
+                    continue;
+                }
+
+                float pull = 34f * Mathf.Max(1f, PlayerUpgrades.VacuumForceMultiplier * 0.65f);
+                rb.AddForce((toPlayer / Mathf.Max(0.01f, dist)) * pull, ForceMode.Acceleration);
+            }
         }
 
         private void DetectSuckables()

@@ -45,9 +45,14 @@ namespace ProgressiveSample
             Quaternion rotation,
             float scale,
             Loot defaultLootPrefab,
-            int resourceLayer)
+            int resourceLayer,
+            int overrideMaxHealth = -1,
+            double overrideYieldMultiplier = -1.0,
+            bool isMegaNode = false)
         {
-            var root = new GameObject($"Node_Ring{ring.RingNumber}_{ring.ResourceType}");
+            var root = new GameObject(isMegaNode
+                ? $"MegaNode_Ring{ring.RingNumber}_{ring.ResourceType}"
+                : $"Node_Ring{ring.RingNumber}_{ring.ResourceType}");
             root.layer = resourceLayer;
             root.transform.SetPositionAndRotation(position, rotation);
             root.transform.localScale = Vector3.one * scale;
@@ -80,16 +85,36 @@ namespace ProgressiveSample
                     break;
             }
 
+            if (isMegaNode)
+                AttachMegaHalo(root.transform, ring.FrontierGlowColor, resourceLayer);
+
             // Add BaseMineable AFTER building visual children so CacheMaterials picks up all renderers
+            int finalHp = overrideMaxHealth > 0 ? overrideMaxHealth : ring.NodeMaxHealth;
+            double finalYield = overrideYieldMultiplier > 0.0 ? overrideYieldMultiplier : ring.YieldMultiplier;
             var mineable = root.AddComponent<BaseMineable>();
             mineable.ConfigureNode(
                 ring.ResourceType,
-                ring.NodeMaxHealth,
+                finalHp,
                 ring.RequiredPiercingTier,
-                ring.YieldMultiplier,
+                finalYield,
                 defaultLootPrefab);
 
             return root;
+        }
+
+        /// <summary>
+        /// Attaches a bright golden-accented base halo to Mega-Trees and Mega-Nodes so high-yield
+        /// deep-zone targets stand out clearly across huge forests and zoomed-out views.
+        /// </summary>
+        public static void AttachMegaHalo(Transform parent, Color ringAccent, int layer)
+        {
+            Color haloColor = Color.Lerp(ringAccent, new Color(1.00f, 0.86f, 0.22f), 0.55f);
+            var haloMat = MaterialPalette.Get(haloColor, 0.90f, 0.35f, haloColor * 1.15f);
+            var halo = AddPart("MegaNodeHalo", parent, ProceduralMeshKit.GetPylonHaloMesh(), haloMat,
+                new Vector3(0f, 0.22f, 0f), Quaternion.identity, new Vector3(1.15f, 0.55f, 1.15f), layer);
+            var mr = halo.GetComponent<MeshRenderer>();
+            if (mr != null)
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private static void BuildCopperVein(Transform parent, int layer)

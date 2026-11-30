@@ -24,9 +24,11 @@ namespace ProgressiveSample
         private int _droneIndex;
         private DroneState _state = DroneState.Seeking;
         private Vector3 _targetWorldPos;
+        private BaseMineable _targetNode;
         private ResourceType _targetResource = ResourceType.Wood;
         private double _cargoAmount;
         private float _stateTimer;
+        private float _laserTickTimer;
         private float _orbitAngle;
         private float _hoverPhase;
 
@@ -44,8 +46,16 @@ namespace ProgressiveSample
         private static readonly Collider[] SnapOverlapBuffer = new Collider[24];
 
         private float SpeedMult => Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier) * ResearchManager.DroneResearchMultiplier;
-        private float FlightSpeed => 9.5f * SpeedMult;
+        private float BaseFlightSpeed => 11.5f * SpeedMult;
+        private float ActiveFlightSpeed => GetFlightSpeedForRing(BiomeRingCatalog.GetByResource(_targetResource));
         private float MineDuration => Mathf.Clamp(2.5f / Mathf.Sqrt(SpeedMult), 0.65f, 2.5f);
+
+        private float GetFlightSpeedForRing(BiomeRingInfo ring)
+        {
+            // Drones engage hyper-cruise proportional to outer-ring distance so 5 km trips stay lively
+            float hyperCruiseMult = 1f + ring.InnerRadius / 180f;
+            return BaseFlightSpeed * hyperCruiseMult;
+        }
 
         public void Initialize(int index, Vector3 spawnPos)
         {
@@ -182,16 +192,17 @@ namespace ProgressiveSample
             _targetResource = ring.ResourceType;
 
             Vector3 center = GetBaseCenter();
-            // Keep drone harvest sites near the inner zone of the target ring so round-trips stay lively & visible
-            float minR = Mathf.Max(13f, ring.InnerRadius + 3.5f);
-            float maxR = Mathf.Min(ring.OuterRadius - 3.0f, minR + 24f);
-            float dist = Random.Range(minR, Mathf.Max(minR + 2f, maxR));
+            // Spread drones visibly across the inner-to-mid zone of the target ring
+            float minR = Mathf.Max(14f, ring.InnerRadius + 6f);
+            float maxR = Mathf.Min(ring.OuterRadius - 6f, minR + 55f);
+            float dist = Random.Range(minR, Mathf.Max(minR + 4f, maxR));
             float angle = Random.Range(0f, Mathf.PI * 2f);
 
             _targetWorldPos = center + new Vector3(Mathf.Cos(angle) * dist, 0f, Mathf.Sin(angle) * dist);
+            _targetNode = null;
 
             // Snap onto a real nearby node of matching ResourceType if one is spawned in the world
-            TrySnapToNearbyNode(ring.ResourceType, ref _targetWorldPos);
+            TrySnapToNearbyNode(ring.ResourceType, ref _targetWorldPos, out _targetNode);
 
             SetEyeColor(new Color(0.20f, 0.90f, 1.00f));
             _state = DroneState.MovingToTarget;
@@ -202,15 +213,15 @@ namespace ProgressiveSample
             int bestIdx = maxAllowedRing - 1;
             double bestScore = -1.0;
             var econ = EconomyManager.Instance;
-            double speed = Math.Max(1.0, FlightSpeed);
 
             for (int i = 0; i < maxAllowedRing; i++)
             {
                 var r = BiomeRingCatalog.GetByIndex(i);
                 var res = ResourceCatalog.Get(r.ResourceType);
                 double marketMult = econ != null ? econ.GetMarketMultiplier(r.ResourceType) : 1.0;
-                double avgDist = Math.Max(15.0, r.InnerRadius + 14.0);
-                double tripSec = (2.0 * avgDist / speed) + MineDuration;
+                double avgDist = Math.Max(22.0, r.InnerRadius + 30.0);
+                double ringSpeed = Math.Max(1.0, GetFlightSpeedForRing(r));
+                double tripSec = (2.0 * avgDist / ringSpeed) + MineDuration;
                 double expectedCrPerSec = (res.BaseValueCr * r.YieldMultiplier * marketMult) / Math.Max(1.0, tripSec);
 
                 if (expectedCrPerSec > bestScore)
@@ -223,19 +234,22 @@ namespace ProgressiveSample
             return bestIdx;
         }
 
-        private static void TrySnapToNearbyNode(ResourceType type, ref Vector3 candidatePos)
+        private static void TrySnapToNearbyNode(ResourceType type, ref Vector3 candidatePos, out BaseMineable foundNode)
         {
+            foundNode = null;
             int resourceLayer = ProceduralNodeFactory.ResolveResourceLayer();
             int mask = 1 << resourceLayer;
-            int count = Physics.OverlapSphereNonAlloc(candidatePos, 18f, SnapOverlapBuffer, mask);
+            int count = Physics.OverlapSphereNonAlloc(candidatePos, 24f, SnapOverlapBuffer, mask);
             for (int i = 0; i < count; i++)
             {
                 var hit = SnapOverlapBuffer[i];
                 if (hit != null &&
                     hit.TryGetComponent<BaseMineable>(out var mineable) &&
-                    mineable.resourceType == type)
+                    mineable.resourceType == type &&
+                    mineable.currentHealth > 0)
                 {
                     candidatePos = mineable.transform.position;
+                    foundNode = mineable;
                     return;
                 }
             }
@@ -243,11 +257,19 @@ namespace ProgressiveSample
 
         private void UpdateMovingToTarget()
         {
+            if (_targetNode != null)
+                _targetWorldPos = _targetNode.transform.position;
+
             Vector3 desired = new(_targetWorldPos.x, CruiseHeight, _targetWorldPos.z);
-            if (FlyToward(desired, FlightSpeed, arriveDist: 0.75f))
+            if (FlyToward(desired, ActiveFlightSpeed, arriveDist: 0.75f))
             {
+                // Re-try snapping right on arrival in case player streamed nodes nearby while we flew
+                if (_targetNode == null)
+                    TrySnapToNearbyNode(_targetResource, ref _targetWorldPos, out _targetNode);
+
                 _state = DroneState.Mining;
                 _stateTimer = MineDuration;
+                _laserTickTimer = 0.08f;
 
                 var info = ResourceCatalog.Get(_targetResource);
                 SetEyeColor(new Color(0.35f, 1.00f, 0.45f));
@@ -260,23 +282,43 @@ namespace ProgressiveSample
         private void UpdateMining()
         {
             _stateTimer -= Time.deltaTime;
+            _laserTickTimer -= Time.deltaTime;
+
+            if (_targetNode != null)
+                _targetWorldPos = _targetNode.transform.position;
 
             // Aim and pulse the laser beam from drone belly down to the resource node
+            Vector3 impactPos = _targetWorldPos + new Vector3(0f, 0.75f, 0f);
             if (_laserBeam != null)
             {
                 Vector3 start = transform.position + new Vector3(0f, -0.22f, 0f);
-                Vector3 end = _targetWorldPos + new Vector3(0f, 0.7f, 0f);
-                Vector3 delta = end - start;
+                Vector3 delta = impactPos - start;
                 float len = Mathf.Max(0.2f, delta.magnitude);
-                _laserBeam.position = (start + end) * 0.5f;
+                _laserBeam.position = (start + impactPos) * 0.5f;
                 _laserBeam.up = delta / len;
                 float pulse = 0.055f + 0.022f * Mathf.Sin(Time.time * 28f + _hoverPhase);
                 _laserBeam.localScale = new Vector3(pulse, len * 0.5f, pulse);
             }
 
+            if (_laserTickTimer <= 0f)
+            {
+                _laserTickTimer = 0.28f;
+                var info = ResourceCatalog.Get(_targetResource);
+                WorldVfxManager.SpawnLaserSparks(impactPos, info.PrimaryColor);
+                if (_targetNode != null)
+                    _targetNode.PlayDroneLaserHitFeedback();
+            }
+
             if (_stateTimer > 0f) return;
 
             if (_laserBeam != null) _laserBeam.gameObject.SetActive(false);
+
+            // Physically shatter and harvest the real target node if it's still alive!
+            if (_targetNode != null)
+            {
+                _targetNode.HarvestByDrone();
+                _targetNode = null;
+            }
 
             var ring = BiomeRingCatalog.GetByResource(_targetResource);
             double yieldPerTrip = PlayerUpgrades.WoodPerTree * ring.YieldMultiplier * (0.65 + 0.35 * SpeedMult);
@@ -294,7 +336,7 @@ namespace ProgressiveSample
         private void UpdateReturningToBase()
         {
             Vector3 dropSpot = GetShredderDropHoverPos();
-            if (FlyToward(dropSpot, FlightSpeed * 1.08f, arriveDist: 0.9f))
+            if (FlyToward(dropSpot, ActiveFlightSpeed * 1.08f, arriveDist: 0.9f))
             {
                 TryDepositOrOrbit();
             }
@@ -314,7 +356,7 @@ namespace ProgressiveSample
             Vector3 center = GetBaseCenter();
             float orbitRadius = 3.2f + (_droneIndex % 3) * 0.65f;
             Vector3 orbitTarget = center + new Vector3(Mathf.Cos(rad) * orbitRadius, CruiseHeight + 0.6f, Mathf.Sin(rad) * orbitRadius);
-            FlyToward(orbitTarget, FlightSpeed * 0.65f, arriveDist: 0.1f);
+            FlyToward(orbitTarget, BaseFlightSpeed * 0.65f, arriveDist: 0.1f);
         }
 
         private void TryDepositOrOrbit()

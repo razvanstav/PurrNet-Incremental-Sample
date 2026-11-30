@@ -11,7 +11,9 @@ namespace ProgressiveSample
         DroneOverdrive = 2,
         AlloySmelterTech = 3,
         MarketInsider = 4,
-        ShareholderSynergy = 5
+        ShareholderSynergy = 5,
+        ShockwaveResonance = 6,
+        CoreMastery = 7
     }
 
     public readonly struct ResearchDefinition
@@ -71,7 +73,17 @@ namespace ProgressiveSample
                 ResearchId.ShareholderSynergy,
                 "Sinergie Franciză (AC)",
                 "+6% venit global per Acțiune Corporativă (AC) per nivel",
-                new[] { 5, 14, 32, 70, 150 })
+                new[] { 5, 14, 32, 70, 150 }),
+            new(
+                ResearchId.ShockwaveResonance,
+                "Rezonanță Undă Șoc",
+                "+25% rază & +20% damage AoE la Unda de Șoc Dash per nivel",
+                new[] { 4, 10, 24, 52, 115 }),
+            new(
+                ResearchId.CoreMastery,
+                "Măiestrie Miez & Relee",
+                "+35% Fragmente Miez (FM) la Ascensiune & +20% rază Relee per nivel",
+                new[] { 6, 16, 38, 85, 180 })
         };
 
         private readonly int[] _levels = new int[Catalog.Length];
@@ -85,6 +97,10 @@ namespace ProgressiveSample
         public static int AlloyRefineryLevel { get; private set; } = 0;
         public static float MarketBoomBonusMultiplier { get; private set; } = 1f;
         public static double ShareBonusPerAc { get; private set; } = 0.10;
+        public static float ShockwaveRadiusMultiplier { get; private set; } = 1f;
+        public static float ShockwaveDamageMultiplier { get; private set; } = 0.70f;
+        public static double CoreShardGainMultiplier { get; private set; } = 1.0;
+        public static float RelayRangeMultiplier { get; private set; } = 1f;
 
         public static IReadOnlyList<ResearchDefinition> Definitions => Catalog;
         public event Action OnResearchChanged;
@@ -106,6 +122,10 @@ namespace ProgressiveSample
             AlloyRefineryLevel = 0;
             MarketBoomBonusMultiplier = 1f;
             ShareBonusPerAc = 0.10;
+            ShockwaveRadiusMultiplier = 1f;
+            ShockwaveDamageMultiplier = 0.70f;
+            CoreShardGainMultiplier = 1.0;
+            RelayRangeMultiplier = 1f;
         }
 
         private void Awake()
@@ -156,6 +176,7 @@ namespace ProgressiveSample
                 return false;
 
             _levels[(int)id]++;
+            ProceduralAudioBank.PlayBuySuccess();
             RefreshMultipliers();
             OnResearchChanged?.Invoke();
             return true;
@@ -169,6 +190,8 @@ namespace ProgressiveSample
             int alloy = _levels[(int)ResearchId.AlloySmelterTech];
             int market = _levels[(int)ResearchId.MarketInsider];
             int share = _levels[(int)ResearchId.ShareholderSynergy];
+            int shock = _levels[(int)ResearchId.ShockwaveResonance];
+            int core = _levels[(int)ResearchId.CoreMastery];
 
             OverclockHeatRateMult = Mathf.Max(0.25f, 1f - cool * 0.14f);
             OverclockCoolRateMult = 1f + cool * 0.22f;
@@ -178,6 +201,10 @@ namespace ProgressiveSample
             AlloyRefineryLevel = alloy;
             MarketBoomBonusMultiplier = 1f + market * 0.15f;
             ShareBonusPerAc = 0.10 + share * 0.06;
+            ShockwaveRadiusMultiplier = 1f + shock * 0.25f;
+            ShockwaveDamageMultiplier = 0.70f + shock * 0.20f;
+            CoreShardGainMultiplier = 1.0 + core * 0.35;
+            RelayRangeMultiplier = 1f + core * 0.20f;
         }
 
         public void CollectSavedLevels(List<SavedNodeLevel> target)

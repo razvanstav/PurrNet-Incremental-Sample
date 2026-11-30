@@ -19,8 +19,8 @@ namespace ProgressiveSample
 
         // Player Harvesting & Movement Stats
         public static float Damage { get; private set; } = 5f;
-        public static float DashDistance { get; private set; } = 14f;
-        public static float MoveSpeed { get; private set; } = 7f;
+        public static float DashDistance { get; private set; } = 20f;
+        public static float MoveSpeed { get; private set; } = 8f;
         public static float InventorySpace { get; private set; } = 8f;
         public static float WoodPerTree { get; private set; } = 2f;
         public static float VacuumRange { get; private set; } = 8f;
@@ -34,10 +34,12 @@ namespace ProgressiveSample
         public static float ShredValueMultiplier { get; private set; } = 1f;
         public static float ShredCritChance { get; private set; } = 0.05f;
 
-        // Autonomous Drone Fleet Stats
+        // Autonomous Drone Fleet & Field Automation Stats
         public static int DroneCount { get; private set; } = 0;
         public static float DroneSpeedMultiplier { get; private set; } = 1f;
         public static int DroneRingReach { get; private set; } = 1;
+        public static float ShockwaveRadius { get; private set; } = 0f;
+        public static int FieldRelayCount { get; private set; } = 0;
 
         public event Action onUpgradesChanged;
 
@@ -63,8 +65,8 @@ namespace ProgressiveSample
         private static void ResetStatics()
         {
             Damage = 5f;
-            DashDistance = 14f;
-            MoveSpeed = 7f;
+            DashDistance = 20f;
+            MoveSpeed = 8f;
             InventorySpace = 8f;
             WoodPerTree = 2f;
             VacuumRange = 8f;
@@ -78,6 +80,8 @@ namespace ProgressiveSample
             DroneCount = 0;
             DroneSpeedMultiplier = 1f;
             DroneRingReach = 1;
+            ShockwaveRadius = 0f;
+            FieldRelayCount = 0;
         }
 
         private void Awake()
@@ -198,7 +202,7 @@ namespace ProgressiveSample
                 "Rază Aspirator (Vortex)",
                 UpgradeType.VacuumRange,
                 statBase: 8f, statMult: 1.4f, statPower: 1.0f,
-                costBase: 25f, costMult: 1.42f, maxLevel: 25, milestoneEvery10: false));
+                costBase: 25f, costMult: 1.40f, maxLevel: 35, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Forță Tracțiune Aspirator",
@@ -254,6 +258,18 @@ namespace ProgressiveSample
                 statBase: 1f, statMult: 1f, statPower: 1.0f,
                 costBase: 450f, costMult: 10.0f, maxLevel: 5, milestoneEvery10: false));
 
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Undă de Șoc (Dash AoE)",
+                UpgradeType.ShockwaveRadius,
+                statBase: 0f, statMult: 1.4f, statPower: 1.0f,
+                costBase: 65f, costMult: 1.52f, maxLevel: 12, milestoneEvery10: false));
+
+            AddIfMissing(UpgradeDefinition.CreateRuntime(
+                "Relee Extracție Câmp [G]",
+                UpgradeType.FieldRelayCount,
+                statBase: 0f, statMult: 1f, statPower: 1.0f,
+                costBase: 350f, costMult: 3.2f, maxLevel: 6, milestoneEvery10: false));
+
             if (winDef != null)
                 _allDefinitions.Add(winDef);
         }
@@ -286,16 +302,22 @@ namespace ProgressiveSample
                     break;
                 case UpgradeType.DashDistance:
                     def.title = "Propulsie Dash";
+                    def.statBase = 20f;
+                    def.statMult = 5.5f;
+                    def.statPower = 1.15f;
                     def.costBase = 20f;
-                    def.costMult = 1.45f;
-                    def.maxLevel = 20;
+                    def.costMult = 1.42f;
+                    def.maxLevel = 30;
                     def.grantMilestoneEvery10 = false;
                     break;
                 case UpgradeType.MoveSpeed:
                     def.title = "Viteză Deplasare";
+                    def.statBase = 8f;
+                    def.statMult = 1.6f;
+                    def.statPower = 1.12f;
                     def.costBase = 16f;
-                    def.costMult = 1.42f;
-                    def.maxLevel = 25;
+                    def.costMult = 1.38f;
+                    def.maxLevel = 35;
                     def.grantMilestoneEvery10 = false;
                     break;
                 case UpgradeType.InventorySpace:
@@ -344,6 +366,8 @@ namespace ProgressiveSample
             DroneCount = Mathf.Clamp(GetLevel(UpgradeType.DroneCount), 0, 12);
             DroneSpeedMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.DroneSpeed));
             DroneRingReach = Mathf.Clamp(1 + GetLevel(UpgradeType.DroneRingReach), 1, BiomeRingCatalog.RingCount);
+            ShockwaveRadius = Mathf.Max(0f, GetStatValue(UpgradeType.ShockwaveRadius));
+            FieldRelayCount = Mathf.Clamp(GetLevel(UpgradeType.FieldRelayCount), 0, 6);
         }
 
         public int GetLevel(UpgradeType type) =>
@@ -406,6 +430,7 @@ namespace ProgressiveSample
 
             if (bought > 0)
             {
+                ProceduralAudioBank.PlayBuySuccess();
                 RefreshCache();
                 onUpgradesChanged?.Invoke();
             }

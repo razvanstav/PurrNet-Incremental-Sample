@@ -259,7 +259,8 @@ namespace ProgressiveSample
         {
             var kb = Keyboard.current;
             bool shopOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
-                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen);
+                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
+                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
             if (!shopOpen && kb != null && kb.fKey.wasPressedThisFrame)
             {
                 ToggleOverclock();
@@ -342,12 +343,15 @@ namespace ProgressiveSample
                 MaterialPalette.SetAlbedo(_siloMoundMaterial, ResourceCatalog.Get(dominantType).PrimaryColor);
             }
 
-            // Subtle mechanical vibration punch on active shredding
+            // Subtle mechanical vibration punch + sparks & audio on active shredding
             if (_hopperRoot != null)
             {
                 _hopperRoot.TweenComplete();
                 _hopperRoot.TweenPunchScale(new Vector3(0.04f, -0.03f, 0.04f), 0.10f);
             }
+
+            WorldVfxManager.SpawnShredderSparks(HopperDropTarget, dominantType, isCrit, IsOverclockActive);
+            ProceduralAudioBank.PlayShredderTick(isCrit);
 
             _batchedPopupCredits += earned;
             if (isCrit) _batchedHadCrit = true;

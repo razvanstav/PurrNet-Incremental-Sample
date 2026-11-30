@@ -236,14 +236,14 @@ MonoBehaviour:
   _visitiblityRules: {fileID: 0}
   layers:
   - {fileID: 11400000, guid: 16c5c2b5a7e14304fa81bd56e7c94353, type: 2}
-  spawnRadius: 40
-  despawnRadius: 60
-  maxSpawnsPerFrame: 10
+  spawnRadius: 85
+  despawnRadius: 125
+  maxSpawnsPerFrame: 28
   spawnInterval: 0.05
-  noiseScale: 0.05
-  densityThreshold: 0.6
+  noiseScale: 0.035
+  densityThreshold: 0.42
   minSpacing: 3
-  respawnDelay: 45
+  respawnDelay: 35
   overlapMask:
     serializedVersion: 2
     m_Bits: 0
@@ -828,7 +828,7 @@ Transform:
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
   m_LocalRotation: {x: 0.5489038, y: 0.00000003113917, z: -0.000000020448262, w: 0.8358856}
-  m_LocalPosition: {x: -1.85, y: 13, z: -4.81}
+  m_LocalPosition: {x: -1.85, y: 20, z: -9.18}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -858,7 +858,7 @@ MonoBehaviour:
   m_VolumeTrigger: {fileID: 0}
   m_VolumeFrameworkUpdateModeOption: 2
   m_RenderPostProcessing: 1
-  m_Antialiasing: 0
+  m_Antialiasing: 2
   m_AntialiasingQuality: 2
   m_StopNaN: 0
   m_Dithering: 0
@@ -2537,7 +2537,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 100, y: 1, z: 100}
+  m_LocalScale: {x: 600, y: 1, z: 600}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1668214042}
@@ -3232,7 +3232,7 @@ MonoBehaviour:
   m_ScaleFactor: 1
   m_ReferenceResolution: {x: 1920, y: 1080}
   m_ScreenMatchMode: 0
-  m_MatchWidthOrHeight: 0
+  m_MatchWidthOrHeight: 0.5
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
   m_DefaultSpriteDPI: 96

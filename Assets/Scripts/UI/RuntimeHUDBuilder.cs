@@ -16,7 +16,9 @@ namespace ProgressiveSample
         private TMP_FontAsset _font;
         private TMP_Text _economyRateText;
         private TMP_Text _marketTickerText;
+        private TMP_Text _marketBoardText;
         private TMP_Text _siloHeaderText;
+        private TMP_Text _siloBreakdownText;
         private Image _siloFillImage;
         private TMP_Text _overclockHeaderText;
         private Image _heatFillImage;
@@ -46,7 +48,10 @@ namespace ProgressiveSample
             if (MarketManager.Instance != null)
                 MarketManager.Instance.OnMarketWaveChanged += HandleMarketWaveChanged;
             if (PrestigeManager.Instance != null)
+            {
                 PrestigeManager.Instance.OnPrestigeCompleted += HandlePrestigeCompleted;
+                PrestigeManager.Instance.OnCoreAscensionCompleted += HandleCoreAscensionCompleted;
+            }
             if (WorldEventManager.Instance != null)
                 WorldEventManager.Instance.OnGoldenMeteorSpawned += HandleGoldenMeteorSpawned;
             if (ContractManager.Instance != null)
@@ -60,7 +65,10 @@ namespace ProgressiveSample
             if (MarketManager.Instance != null)
                 MarketManager.Instance.OnMarketWaveChanged -= HandleMarketWaveChanged;
             if (PrestigeManager.Instance != null)
+            {
                 PrestigeManager.Instance.OnPrestigeCompleted -= HandlePrestigeCompleted;
+                PrestigeManager.Instance.OnCoreAscensionCompleted -= HandleCoreAscensionCompleted;
+            }
             if (WorldEventManager.Instance != null)
                 WorldEventManager.Instance.OnGoldenMeteorSpawned -= HandleGoldenMeteorSpawned;
             if (ContractManager.Instance != null)
@@ -84,6 +92,14 @@ namespace ProgressiveSample
                 ? EconomyManager.Instance.PrestigeGlobalMultiplierBig.Format(2, false)
                 : "1.0";
             ShowToast($"FRANCIZĂ #{totalPrestiges}  •  <color=#FFD166>+{sharesGained.Format()} AC</color>  •  <color=#56F08A>x{multStr}</color>", 4.5f);
+        }
+
+        private void HandleCoreAscensionCompleted(BigDouble shardsGained, int totalAscensions)
+        {
+            string multStr = EconomyManager.Instance != null
+                ? EconomyManager.Instance.CoreAscensionMultiplierBig.Format(2, false)
+                : "1.0";
+            ShowToast($"<color=#C084FC>★ ASCENSIUNE MIEZ #{totalAscensions}</color>  •  +{shardsGained.Format()} FM  •  <color=#56F08A>x{multStr}</color>", 5.0f);
         }
 
         private void HandleMarketWaveChanged(ResourceType boomRes, float mult)
@@ -155,10 +171,10 @@ namespace ProgressiveSample
 
             Stretch(root.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
 
-            // 1. TOP-LEFT: Compact Tactical Industrial Block (318 x 134)
+            // 1. TOP-LEFT: Compact Tactical Industrial Block (328 x 154)
             var leftCard = CreatePanel(root.transform, "IndustrialCard",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(20f, -20f), new Vector2(318f, 134f),
+                new Vector2(20f, -20f), new Vector2(328f, 154f),
                 new Color(0.065f, 0.082f, 0.115f, 0.86f));
             AddLeftAccent(leftCard.transform, new Color(0.96f, 0.65f, 0.14f, 1f));
 
@@ -166,27 +182,32 @@ namespace ProgressiveSample
             PlaceLine(_siloHeaderText.rectTransform, -8f, 20f);
             _siloFillImage = CreateProgressBar(leftCard.transform, "SiloBar", -30f, new Color(0.20f, 0.82f, 0.52f));
 
+            _siloBreakdownText = CreateText(leftCard.transform, "SiloBreakdown", "Siloz gol — taie și aspiră resurse", 11.5f, TextAlignmentOptions.Left);
+            _siloBreakdownText.fontStyle = FontStyles.Normal;
+            _siloBreakdownText.color = new Color(0.68f, 0.78f, 0.88f);
+            PlaceLine(_siloBreakdownText.rectTransform, -44f, 18f);
+
             _overclockHeaderText = CreateText(leftCard.transform, "OcHeader", "60 RPM  •  [F] OC", 14f, TextAlignmentOptions.Left);
-            PlaceLine(_overclockHeaderText.rectTransform, -54f, 20f);
-            _heatFillImage = CreateProgressBar(leftCard.transform, "HeatBar", -76f, new Color(0.22f, 0.76f, 0.98f));
+            PlaceLine(_overclockHeaderText.rectTransform, -68f, 20f);
+            _heatFillImage = CreateProgressBar(leftCard.transform, "HeatBar", -90f, new Color(0.22f, 0.76f, 0.98f));
 
-            _compactLoadoutText = CreateText(leftCard.transform, "Loadout", "RUCSAC 0/8   |   DRONE 0/12", 13.5f, TextAlignmentOptions.Left);
+            _compactLoadoutText = CreateText(leftCard.transform, "Loadout", "RUCSAC 0/8 | DRONE 0/12", 13f, TextAlignmentOptions.Left);
             _compactLoadoutText.color = new Color(0.76f, 0.85f, 0.94f);
-            PlaceLine(_compactLoadoutText.rectTransform, -104f, 22f);
+            PlaceLine(_compactLoadoutText.rectTransform, -118f, 24f);
 
-            // 1b. TOP-LEFT (below Industrial): Compact CS Tactical Mission Card (318 x 52)
+            // 1b. TOP-LEFT (below Industrial): Compact CS Tactical Mission Card (328 x 52)
             var contractCard = CreatePanel(root.transform, "ContractCard",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(20f, -162f), new Vector2(318f, 52f),
+                new Vector2(20f, -182f), new Vector2(328f, 52f),
                 new Color(0.065f, 0.082f, 0.115f, 0.86f));
             AddLeftAccent(contractCard.transform, new Color(0.34f, 0.86f, 0.56f, 1f));
             _contractText = CreateText(contractCard.transform, "ContractText", "MISIUNE #1: Taie 5 noduri [0/5]", 13f, TextAlignmentOptions.Left);
             Stretch(_contractText.rectTransform, 14f, 4f, -10f, -4f);
 
-            // 2. TOP-CENTER: Sleek Biome Compass Pill (390 x 52)
+            // 2. TOP-CENTER: Sleek Biome Compass Pill (460 x 52)
             var biomeCard = CreatePanel(root.transform, "BiomeCompassCard",
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -18f), new Vector2(390f, 52f),
+                new Vector2(0f, -18f), new Vector2(460f, 52f),
                 new Color(0.065f, 0.082f, 0.115f, 0.86f));
             AddTopAccent(biomeCard.transform, new Color(0.32f, 0.85f, 0.45f, 1f));
 
@@ -208,30 +229,35 @@ namespace ProgressiveSample
             Stretch(_eventPillText.rectTransform, 10f, 0f, -10f, 0f);
             _eventPill.SetActive(false);
 
-            // 3. TOP-RIGHT: Compact Rate + Market Card (below native Credits display, 286 x 76)
+            // 3. TOP-RIGHT: Compact Rate + Live Market Board (below native Credits display, 314 x 96)
             var rightCard = CreatePanel(root.transform, "EconomyMarketCard",
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-20f, -124f), new Vector2(286f, 76f),
+                new Vector2(-20f, -124f), new Vector2(314f, 96f),
                 new Color(0.065f, 0.082f, 0.115f, 0.86f));
             AddRightAccent(rightCard.transform, new Color(0.22f, 0.74f, 0.97f, 1f));
 
-            _economyRateText = CreateText(rightCard.transform, "Rate", "+0/s  •  0 JC", 14.5f, TextAlignmentOptions.Right);
-            SetRect(_economyRateText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-14f, -6f));
+            _economyRateText = CreateText(rightCard.transform, "Rate", "+0/s  •  0 JC", 14f, TextAlignmentOptions.Right);
+            SetRect(_economyRateText.rectTransform, new Vector2(0f, 0.64f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-14f, -4f));
 
-            _marketTickerText = CreateText(rightCard.transform, "Market", "BURSĂ: LEMN x1.85 (45s)", 13f, TextAlignmentOptions.Right);
+            _marketTickerText = CreateText(rightCard.transform, "Market", "BURSĂ: LEMN x1.85 (45s)", 12.5f, TextAlignmentOptions.Right);
             _marketTickerText.fontStyle = FontStyles.Normal;
             _marketTickerText.color = new Color(0.84f, 0.90f, 0.96f);
-            SetRect(_marketTickerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.48f), new Vector2(10f, 6f), new Vector2(-14f, 0f));
+            SetRect(_marketTickerText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 0.66f), new Vector2(10f, 0f), new Vector2(-14f, 0f));
 
-            // 4. BOTTOM-RIGHT: Minimal Single-Line CS Keycap Strip (560 x 32)
+            _marketBoardText = CreateText(rightCard.transform, "MarketBoard", "", 11f, TextAlignmentOptions.Right);
+            _marketBoardText.fontStyle = FontStyles.Normal;
+            _marketBoardText.color = new Color(0.68f, 0.78f, 0.88f);
+            SetRect(_marketBoardText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(10f, 4f), new Vector2(-14f, 0f));
+
+            // 4. BOTTOM-RIGHT: Minimal Single-Line CS Keycap Strip (910 x 32)
             var controlsBar = CreatePanel(root.transform, "ControlsStrip",
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-20f, 18f), new Vector2(560f, 32f),
+                new Vector2(-20f, 18f), new Vector2(910f, 32f),
                 new Color(0.055f, 0.070f, 0.100f, 0.80f));
 
             var hintTxt = CreateText(controlsBar.transform, "Hint",
-                "[SPACE/LMB] DASH   •   [RMB] ASPIRĂ   •   [F] OC   •   [B/TAB] MAGAZIN   •   [R] LAB",
-                12.5f, TextAlignmentOptions.Center);
+                "[SPACE] DASH  •  [RMB] ASPIRĂ  •  [SCROLL] ZOOM  •  [G] RELEU  •  [H] BAZĂ  •  [M] RADAR  •  [F] OC  •  [B] SHOP  •  [R] LAB  •  [O] SETĂRI",
+                11.5f, TextAlignmentOptions.Center);
             hintTxt.fontStyle = FontStyles.Normal;
             hintTxt.color = new Color(0.80f, 0.86f, 0.94f);
             Stretch(hintTxt.rectTransform, 8f, 0f, -8f, 0f);
@@ -262,8 +288,11 @@ namespace ProgressiveSample
                 string acTag = econ.CorporateShares > BigDouble.Zero
                     ? $"  •  <color=#FFD166>{econ.CorporateShares.Format()} AC</color>"
                     : "";
+                string fmTag = econ.CoreShards > BigDouble.Zero
+                    ? $"  •  <color=#C084FC>{econ.CoreShards.Format()} FM</color>"
+                    : "";
                 _economyRateText.text =
-                    $"<color=#56F08A>+{econ.CreditsPerSecond.Format()}/s</color>  •  <color=#38BDF8>{econ.ResearchTokens} JC</color>{acTag}";
+                    $"<color=#56F08A>+{econ.CreditsPerSecond.Format()}/s</color>  •  <color=#38BDF8>{econ.ResearchTokens} JC</color>{acTag}{fmTag}";
             }
 
             if (econ != null && _siloHeaderText != null && _siloFillImage != null)
@@ -279,6 +308,23 @@ namespace ProgressiveSample
                 {
                     _siloHeaderText.text = $"SILOZ  {econ.TotalSiloStored:F0}/{econ.MaxSiloCapacity:F0}";
                     _siloFillImage.color = Color.Lerp(new Color(0.20f, 0.82f, 0.52f), new Color(0.96f, 0.72f, 0.18f), fill);
+                }
+
+                if (_siloBreakdownText != null)
+                {
+                    var sb = new System.Text.StringBuilder(64);
+                    int shown = 0;
+                    for (int i = ResourceCatalog.ResourceCount - 1; i >= 0 && shown < 4; i--)
+                    {
+                        double amt = econ.GetSiloAmount((ResourceType)i);
+                        if (amt < 0.5) continue;
+                        var resInfo = ResourceCatalog.Get((ResourceType)i);
+                        string hex = ColorUtility.ToHtmlStringRGB(resInfo.PrimaryColor);
+                        if (shown > 0) sb.Append("  •  ");
+                        sb.Append($"<color=#{hex}>{resInfo.ShortNameRO} {new BigDouble(amt).Format()}</color>");
+                        shown++;
+                    }
+                    _siloBreakdownText.text = shown > 0 ? sb.ToString() : "Siloz gol — colectează din pădure";
                 }
             }
 
@@ -316,7 +362,13 @@ namespace ProgressiveSample
                 string droneStr = drones > 0
                     ? $"<color=#34D399>DRONE {drones}/12</color>"
                     : "DRONE 0/12";
-                _compactLoadoutText.text = $"{bagStr}   |   {droneStr}";
+                string relayStr = "";
+                if (PlayerUpgrades.FieldRelayCount > 0)
+                {
+                    int activeR = FieldRelayManager.Instance != null ? FieldRelayManager.Instance.ActiveRelayCount : 0;
+                    relayStr = $" | <color=#38BDF8>REL {activeR}/{PlayerUpgrades.FieldRelayCount}</color>";
+                }
+                _compactLoadoutText.text = $"{bagStr} | {droneStr}{relayStr}";
             }
 
             if (_contractText != null && ContractManager.Instance != null)
@@ -337,7 +389,25 @@ namespace ProgressiveSample
                 string hex = ColorUtility.ToHtmlStringRGB(boom.PrimaryColor);
                 int secLeft = Mathf.CeilToInt(market.SecondsUntilNextCycle);
                 _marketTickerText.text =
-                    $"BURSĂ:  <color=#{hex}><b>{boom.ShortNameRO.ToUpperInvariant()} x{market.CurrentBoomMultiplier:F2}</b></color>  ({secLeft}s)";
+                    $"BURSĂ: <color=#{hex}><b>{boom.ShortNameRO.ToUpperInvariant()} x{market.CurrentBoomMultiplier:F2}</b></color> ({secLeft}s)";
+
+                if (_marketBoardText != null && econ != null)
+                {
+                    int unlocked = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
+                    var sb = new System.Text.StringBuilder(96);
+                    for (int i = 0; i < unlocked; i++)
+                    {
+                        var rType = (ResourceType)i;
+                        var rInfo = ResourceCatalog.Get(rType);
+                        float m = econ.GetMarketMultiplier(rType);
+                        if (i > 0) sb.Append("  ");
+                        bool isBoom = rType == market.CurrentBoomResource;
+                        string colHex = isBoom ? "56F08A" : (m >= 1.0f ? "CBD5E1" : "F87171");
+                        string shortTag = rInfo.ShortNameRO.Length >= 3 ? rInfo.ShortNameRO.Substring(0, 3) : rInfo.ShortNameRO;
+                        sb.Append($"<color=#{colHex}>{shortTag}:x{m:F2}</color>");
+                    }
+                    _marketBoardText.text = sb.ToString();
+                }
             }
         }
 
@@ -364,12 +434,12 @@ namespace ProgressiveSample
             if (hasMeteor)
             {
                 Vector3 mPos = events.ActiveMeteorPosition;
-                int dist = hasPlayer
-                    ? Mathf.RoundToInt(new Vector2(mPos.x - playerPos.x, mPos.z - playerPos.z).magnitude)
-                    : 0;
+                float distMeters = hasPlayer
+                    ? new Vector2(mPos.x - playerPos.x, mPos.z - playerPos.z).magnitude
+                    : 0f;
                 string dir = hasPlayer ? BiomeRingCatalog.GetCardinalDirectionRO(playerPos, mPos) : "";
                 int secs = Mathf.CeilToInt(events.ActiveMeteorSecondsLeft);
-                text = $"<color=#FFD166>★ METEORIT AUR  {dist}m {dir} ({secs}s)</color>";
+                text = $"<color=#FFD166>★ METEORIT AUR  {BiomeRingCatalog.FormatDistanceRO(distMeters)} {dir} ({secs}s)</color>";
             }
 
             if (combo >= 2)
@@ -399,11 +469,14 @@ namespace ProgressiveSample
 
             int tier = PlayerUpgrades.PiercingTier;
             string dir = BiomeRingCatalog.GetCardinalDirectionRO(playerPos, center);
+            string distStr = BiomeRingCatalog.FormatDistanceRO(dist);
+            double depthYield = BiomeRingCatalog.GetDepthYieldMultiplier(ring, dist);
+            string depthTag = depthYield >= 1.15 ? $"   •   <color=#56F08A>LOOT x{depthYield:F1}</color>" : "";
             string tierStatus = tier < ring.RequiredPiercingTier
                 ? $"<color=#FF6B6B>CERE T{ring.RequiredPiercingTier}!</color>"
                 : $"<color=#38BDF8>T{tier}/6</color>";
 
-            _biomeSubText.text = $"BAZĂ {Mathf.RoundToInt(dist)}m {dir}   •   {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)   •   {tierStatus}";
+            _biomeSubText.text = $"BAZĂ {distStr} {dir}   •   {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr){depthTag}   •   {tierStatus}";
 
             if (_lastPlayerRingNumber > 0 && _lastPlayerRingNumber != ring.RingNumber && _toastBannerTimer <= 0f)
             {

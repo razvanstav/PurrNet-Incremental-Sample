@@ -96,10 +96,11 @@ namespace ProgressiveSample
             return _pylonHaloMesh;
         }
 
-        public static Mesh BuildFlatAnnulus(int segments, float innerRadius, float outerRadius)
+        public static Mesh BuildFlatAnnulus(int segments, float innerRadius, float outerRadius, float uvWorldScale = 0.08f)
         {
             var verts = new List<Vector3>(segments * 6);
             var norms = new List<Vector3>(segments * 6);
+            var uvs = new List<Vector2>(segments * 6);
             var tris = new List<int>(segments * 6);
 
             float rIn = Mathf.Max(0.1f, innerRadius);
@@ -117,9 +118,15 @@ namespace ProgressiveSample
 
                 // CW when viewed from +Y => normal points strictly +Y
                 AddFlatQuad(verts, norms, tris, i0, i1, o1, o0);
+                uvs.Add(new Vector2(i0.x * uvWorldScale, i0.z * uvWorldScale));
+                uvs.Add(new Vector2(i1.x * uvWorldScale, i1.z * uvWorldScale));
+                uvs.Add(new Vector2(o1.x * uvWorldScale, o1.z * uvWorldScale));
+                uvs.Add(new Vector2(i0.x * uvWorldScale, i0.z * uvWorldScale));
+                uvs.Add(new Vector2(o1.x * uvWorldScale, o1.z * uvWorldScale));
+                uvs.Add(new Vector2(o0.x * uvWorldScale, o0.z * uvWorldScale));
             }
 
-            return FinalizeMesh($"ProceduralAnnulus_{Mathf.RoundToInt(rIn)}_{Mathf.RoundToInt(rOut)}", verts, norms, tris);
+            return FinalizeMesh($"ProceduralAnnulus_{Mathf.RoundToInt(rIn)}_{Mathf.RoundToInt(rOut)}", verts, norms, tris, uvs);
         }
 
         public static Mesh BuildSawblade(int teeth, float innerRadius, float outerRadius, float thickness)
@@ -353,7 +360,7 @@ namespace ProgressiveSample
             AddFlatTriangle(verts, norms, tris, a, c, d);
         }
 
-        private static Mesh FinalizeMesh(string name, List<Vector3> verts, List<Vector3> norms, List<int> tris)
+        private static Mesh FinalizeMesh(string name, List<Vector3> verts, List<Vector3> norms, List<int> tris, List<Vector2> uvs = null)
         {
             var mesh = new Mesh
             {
@@ -361,6 +368,8 @@ namespace ProgressiveSample
             };
             mesh.SetVertices(verts);
             mesh.SetNormals(norms);
+            if (uvs != null && uvs.Count == verts.Count)
+                mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             return mesh;

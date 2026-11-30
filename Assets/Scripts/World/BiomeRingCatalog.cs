@@ -44,12 +44,15 @@ namespace ProgressiveSample
     }
 
     /// <summary>
-    /// Defines the 6 concentric planetary biome rings radiating from the central Mega-Shredder Base.
+    /// Defines the 6 concentric planetary biome rings radiating from the central Mega-Shredder Base
+    /// across a massive 5 km diameter world (2,500 m radius).
     /// </summary>
     public static class BiomeRingCatalog
     {
         public const int RingCount = 6;
-        public const float TransitionBlendWidth = 7.5f;
+        public const float TransitionBlendWidth = 18f;
+        public const float WorldOuterRadius = 2500f;
+        public const float PlayerBoundaryRadius = 2520f;
 
         private static readonly BiomeRingInfo[] Rings =
         {
@@ -58,7 +61,7 @@ namespace ProgressiveSample
                 resourceType: ResourceType.Wood,
                 biomeNameRO: "Codrul de Biomasă",
                 innerRadius: 0f,
-                outerRadius: 38f,
+                outerRadius: 160f,
                 nodeMaxHealth: 10,
                 requiredPiercingTier: 1,
                 yieldMultiplier: 1.0,
@@ -69,11 +72,11 @@ namespace ProgressiveSample
                 ringNumber: 2,
                 resourceType: ResourceType.Copper,
                 biomeNameRO: "Cariera de Calcar & Cupru",
-                innerRadius: 38f,
-                outerRadius: 85f,
+                innerRadius: 160f,
+                outerRadius: 380f,
                 nodeMaxHealth: 45,
                 requiredPiercingTier: 2,
-                yieldMultiplier: 1.35,
+                yieldMultiplier: 1.4,
                 minSpacing: 3.1f,
                 groundTint: new Color(0.49f, 0.35f, 0.25f),
                 frontierGlowColor: new Color(0.95f, 0.52f, 0.20f)),
@@ -81,11 +84,11 @@ namespace ProgressiveSample
                 ringNumber: 3,
                 resourceType: ResourceType.Gold,
                 biomeNameRO: "Seifurile Aurifere",
-                innerRadius: 85f,
-                outerRadius: 140f,
+                innerRadius: 380f,
+                outerRadius: 680f,
                 nodeMaxHealth: 180,
                 requiredPiercingTier: 3,
-                yieldMultiplier: 1.75,
+                yieldMultiplier: 1.85,
                 minSpacing: 3.4f,
                 groundTint: new Color(0.56f, 0.47f, 0.24f),
                 frontierGlowColor: new Color(1.00f, 0.84f, 0.20f)),
@@ -93,11 +96,11 @@ namespace ProgressiveSample
                 ringNumber: 4,
                 resourceType: ResourceType.Crystal,
                 biomeNameRO: "Cavernele de Cristal Neon",
-                innerRadius: 140f,
-                outerRadius: 205f,
+                innerRadius: 680f,
+                outerRadius: 1080f,
                 nodeMaxHealth: 650,
                 requiredPiercingTier: 4,
-                yieldMultiplier: 2.25,
+                yieldMultiplier: 2.4,
                 minSpacing: 3.6f,
                 groundTint: new Color(0.14f, 0.26f, 0.36f),
                 frontierGlowColor: new Color(0.16f, 0.92f, 1.00f)),
@@ -105,11 +108,11 @@ namespace ProgressiveSample
                 ringNumber: 5,
                 resourceType: ResourceType.Meteorite,
                 biomeNameRO: "Centura de Impact Obsidian",
-                innerRadius: 205f,
-                outerRadius: 280f,
+                innerRadius: 1080f,
+                outerRadius: 1600f,
                 nodeMaxHealth: 2400,
                 requiredPiercingTier: 5,
-                yieldMultiplier: 3.0,
+                yieldMultiplier: 3.2,
                 minSpacing: 4.0f,
                 groundTint: new Color(0.18f, 0.14f, 0.22f),
                 frontierGlowColor: new Color(1.00f, 0.34f, 0.12f)),
@@ -117,15 +120,51 @@ namespace ProgressiveSample
                 ringNumber: 6,
                 resourceType: ResourceType.CoreMatter,
                 biomeNameRO: "Miezul Planetar Cuantic",
-                innerRadius: 280f,
-                outerRadius: 480f,
+                innerRadius: 1600f,
+                outerRadius: WorldOuterRadius,
                 nodeMaxHealth: 9500,
                 requiredPiercingTier: 6,
-                yieldMultiplier: 4.5,
+                yieldMultiplier: 5.0,
                 minSpacing: 4.4f,
                 groundTint: new Color(0.22f, 0.10f, 0.34f),
                 frontierGlowColor: new Color(0.82f, 0.30f, 1.00f))
         };
+
+        /// <summary>
+        /// Normalized 0..1 progress from a ring's inner border toward its outer frontier.
+        /// Deeper exploration rewards larger nodes and significantly richer yields.
+        /// </summary>
+        public static float GetDepthProgress(BiomeRingInfo ring, float distanceFromCenter)
+        {
+            float effectiveInner = ring.RingNumber == 1 ? 14f : ring.InnerRadius;
+            float span = Mathf.Max(1f, ring.OuterRadius - effectiveInner);
+            return Mathf.Clamp01((distanceFromCenter - effectiveInner) / span);
+        }
+
+        public static double GetDepthYieldMultiplier(BiomeRingInfo ring, float distanceFromCenter)
+        {
+            float depth = GetDepthProgress(ring, distanceFromCenter);
+            return 1.0 + depth * 1.5; // x1.0 near inner edge -> x2.5 near outer edge
+        }
+
+        public static float GetDepthHealthMultiplier(BiomeRingInfo ring, float distanceFromCenter)
+        {
+            float depth = GetDepthProgress(ring, distanceFromCenter);
+            return 1.0f + depth * 1.0f; // x1.0 -> x2.0
+        }
+
+        public static float GetDepthScaleMultiplier(BiomeRingInfo ring, float distanceFromCenter)
+        {
+            float depth = GetDepthProgress(ring, distanceFromCenter);
+            return 0.92f + depth * 0.68f; // 0.92x -> 1.60x
+        }
+
+        public static string FormatDistanceRO(float meters)
+        {
+            if (meters >= 1000f)
+                return $"{meters / 1000f:F2}km";
+            return $"{Mathf.RoundToInt(meters)}m";
+        }
 
         public static BiomeRingInfo GetByIndex(int zeroBasedIndex)
         {

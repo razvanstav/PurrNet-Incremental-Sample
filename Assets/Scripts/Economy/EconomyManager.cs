@@ -62,8 +62,16 @@ namespace ProgressiveSample
 
         public bool IsSiloFull => TotalSiloStored >= MaxSiloCapacity - 0.001;
 
-        public BigDouble PrestigeGlobalMultiplierBig =>
+        public BigDouble ShareOnlyMultiplierBig =>
             BigDouble.One + (_corporateShares * ResearchManager.ShareBonusPerAc);
+
+        public BigDouble CoreAscensionMultiplierBig =>
+            _coreShards > BigDouble.Zero
+                ? BigDouble.Pow(BigDouble.One + _coreShards, 1.5)
+                : BigDouble.One;
+
+        public BigDouble PrestigeGlobalMultiplierBig =>
+            ShareOnlyMultiplierBig * CoreAscensionMultiplierBig;
 
         public double PrestigeGlobalMultiplier
         {
@@ -334,6 +342,12 @@ namespace ProgressiveSample
             _corporateShares += amount;
         }
 
+        public void AddCoreShards(BigDouble amount)
+        {
+            if (amount <= BigDouble.Zero) return;
+            _coreShards += amount;
+        }
+
         public void ResetRunForPrestige()
         {
             _credits = BigDouble.Zero;
@@ -344,6 +358,12 @@ namespace ProgressiveSample
 
             OnCreditsChanged?.Invoke(_credits);
             OnSiloChanged?.Invoke();
+        }
+
+        public void ResetForCoreAscension()
+        {
+            _corporateShares = BigDouble.Zero;
+            ResetRunForPrestige();
         }
 
         private void RecalculateRollingRate()

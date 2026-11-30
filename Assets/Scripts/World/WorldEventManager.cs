@@ -161,7 +161,9 @@ namespace ProgressiveSample
                 float dist = Random.Range(18f, 32f);
                 float angle = Random.Range(0f, Mathf.PI * 2f);
                 Vector3 candidate = anchor + new Vector3(Mathf.Cos(angle) * dist, 0f, Mathf.Sin(angle) * dist);
-                if ((candidate - center).sqrMagnitude >= 14f * 14f)
+                float maxMeteorR = BiomeRingCatalog.WorldOuterRadius - 12f;
+                float sqrFromCenter = (candidate - center).sqrMagnitude;
+                if (sqrFromCenter >= 14f * 14f && sqrFromCenter <= maxMeteorR * maxMeteorR)
                 {
                     _activeMeteorPos = candidate;
                     break;

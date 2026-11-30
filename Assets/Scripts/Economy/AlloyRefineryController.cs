@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 namespace ProgressiveSample
@@ -48,9 +49,15 @@ namespace ProgressiveSample
         private GameObject _furnaceRoot;
         private Material _furnaceGlowMat;
         private Transform _furnaceCoreVisual;
+        private TextMeshPro _furnaceBillboard;
+        private Camera _mainCam;
+        private string _activeRecipeNameRO = "În așteptare...";
 
         public static IReadOnlyList<AlloyRecipeInfo> AllRecipes => Recipes;
         public long TotalAlloysCrafted => _totalAlloysCrafted;
+        public string ActiveRecipeNameRO => _activeRecipeNameRO;
+        public float SmeltProgressNormalized =>
+            ResearchManager.AlloyRefineryLevel <= 0 ? 0f : Mathf.Clamp01(_smeltTimer / Mathf.Max(0.1f, SmeltIntervalSeconds));
 
         public float SmeltIntervalSeconds
         {
@@ -108,12 +115,39 @@ namespace ProgressiveSample
 
             AnimateFurnace();
 
+            if (!TryPeekNextAvailableRecipe(out var nextRecipe))
+            {
+                _activeRecipeNameRO = "Așteaptă resurse în Siloz";
+                _smeltTimer = Mathf.MoveTowards(_smeltTimer, 0f, Time.deltaTime * 2f);
+                UpdateFurnaceBillboard(level, hasWork: false);
+                return;
+            }
+
+            _activeRecipeNameRO = $"{nextRecipe.NameRO} (x{nextRecipe.ValueMultiplierOverRaw:F2})";
             _smeltTimer += Time.deltaTime;
             float interval = SmeltIntervalSeconds;
+            UpdateFurnaceBillboard(level, hasWork: true);
             if (_smeltTimer < interval) return;
             _smeltTimer -= interval;
 
             TrySmeltHighestAvailableAlloy(level);
+        }
+
+        private static bool TryPeekNextAvailableRecipe(out AlloyRecipeInfo found)
+        {
+            found = default;
+            var econ = EconomyManager.Instance;
+            if (econ == null || econ.TotalSiloStored < 3.0) return false;
+
+            for (int i = Recipes.Length - 1; i >= 0; i--)
+            {
+                if (econ.GetSiloAmount(Recipes[i].PrimaryInput) >= Recipes[i].InputUnits)
+                {
+                    found = Recipes[i];
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void TrySmeltHighestAvailableAlloy(int refineryLevel)
@@ -157,6 +191,9 @@ namespace ProgressiveSample
                     _furnaceRoot.transform.TweenComplete();
                     _furnaceRoot.transform.TweenPunchScale(new Vector3(0.08f, 0.10f, 0.08f), 0.16f);
 
+                    WorldVfxManager.SpawnFurnaceEmbers(_furnaceRoot.transform.position + Vector3.up * 1.35f);
+                    ProceduralAudioBank.PlayAlloyCrafted();
+
                     FloatingTextManager.Spawn(
                         _furnaceRoot.transform.position + Vector3.up * 1.95f,
                         $"ALIAJ: {recipe.NameRO} +{payout.Format()} Cr",
@@ -195,6 +232,40 @@ namespace ProgressiveSample
 
             _furnaceCoreVisual = AddMesh("MoltenCore", _furnaceRoot.transform, ProceduralMeshKit.GetCrystalMesh(), _furnaceGlowMat,
                 new Vector3(0f, 0.85f, 0f), new Vector3(0.95f, 1.15f, 0.95f));
+
+            var signGo = new GameObject("FurnaceStatusSign");
+            signGo.transform.SetParent(_furnaceRoot.transform, false);
+            signGo.transform.localPosition = new Vector3(0f, 2.25f, 0f);
+            _furnaceBillboard = signGo.AddComponent<TextMeshPro>();
+            var anyTmp = FindFirstObjectByType<TMP_Text>();
+            if (anyTmp != null && anyTmp.font != null) _furnaceBillboard.font = anyTmp.font;
+            _furnaceBillboard.alignment = TextAlignmentOptions.Center;
+            _furnaceBillboard.fontSize = 2.35f;
+            _furnaceBillboard.fontStyle = FontStyles.Bold;
+            _furnaceBillboard.textWrappingMode = TextWrappingModes.NoWrap;
+            _furnaceBillboard.text = "CUPTOR ALIAJE";
+        }
+
+        private void UpdateFurnaceBillboard(int level, bool hasWork)
+        {
+            if (_furnaceBillboard == null) return;
+            if (_mainCam == null) _mainCam = Camera.main;
+            if (_mainCam != null)
+                _furnaceBillboard.transform.rotation = _mainCam.transform.rotation;
+
+            if (hasWork)
+            {
+                int pct = Mathf.RoundToInt(SmeltProgressNormalized * 100f);
+                _furnaceBillboard.text =
+                    $"<size=80%><color=#FB923C>RAFINĂRIE LV {level}</color></size>\n" +
+                    $"{_activeRecipeNameRO}  <color=#FFD166>[{pct}%]</color>";
+            }
+            else
+            {
+                _furnaceBillboard.text =
+                    $"<size=80%><color=#FB923C>RAFINĂRIE LV {level}</color></size>\n" +
+                    "<color=#94A3B8>Așteaptă resurse...</color>";
+            }
         }
 
         private void AnimateFurnace()

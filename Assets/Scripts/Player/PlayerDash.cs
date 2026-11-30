@@ -31,6 +31,7 @@ namespace ProgressiveSample
         private readonly HashSet<IMineable> _hitResources = new();
         private Vector3 _previousDashPosition;
         private float _lastDashTime;
+        private float _lastShockwaveFxTime = -10f;
         private GhostTrailEffect _ghostTrailEffect;
         private Vector3 _originalScale;
         public int damage => Mathf.Max(1, Mathf.RoundToInt(PlayerUpgrades.Damage));
@@ -128,6 +129,15 @@ namespace ProgressiveSample
             Vector3 dashVelocity = transform.forward * (DashSpeed * speedMultiplier);
             _rb.linearVelocity = new Vector3(dashVelocity.x, _rb.linearVelocity.y, dashVelocity.z);
 
+            Vector3 center = ProceduralWorldRings.Instance != null ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero;
+            Vector2 flatOff = new(_rb.position.x - center.x, _rb.position.z - center.z);
+            float maxR = BiomeRingCatalog.PlayerBoundaryRadius;
+            if (flatOff.sqrMagnitude > maxR * maxR)
+            {
+                flatOff = flatOff.normalized * maxR;
+                _rb.position = new Vector3(center.x + flatOff.x, _rb.position.y, center.z + flatOff.y);
+            }
+
             DetectResources();
 
             if (_dashTimer >= _dashDuration)
@@ -166,6 +176,101 @@ namespace ProgressiveSample
                 if (mineable == null || !_hitResources.Add(mineable)) continue;
 
                 mineable.OnDashHit(this);
+
+                float baseShockRadius = PlayerUpgrades.ShockwaveRadius;
+                if (baseShockRadius > 0.05f)
+                    TriggerShockwaveCleave(hit.transform.position, baseShockRadius, mask);
+            }
+        }
+
+        private void TriggerShockwaveCleave(Vector3 origin, float baseRadius, int resourceMask)
+        {
+            float effectiveRadius = baseRadius * ResearchManager.ShockwaveRadiusMultiplier;
+            int aoeDamage = Mathf.Max(1, Mathf.RoundToInt(damage * ResearchManager.ShockwaveDamageMultiplier));
+
+            var nearby = Physics.OverlapSphere(origin + Vector3.up * 0.65f, effectiveRadius, resourceMask);
+            for (int i = 0; i < nearby.Length; i++)
+            {
+                var col = nearby[i];
+                if (col == null) continue;
+                var extra = col.GetComponentInParent<IMineable>();
+                if (extra == null || !_hitResources.Add(extra)) continue;
+
+                if (extra is BaseMineable baseMineable)
+                    baseMineable.ApplyDamage(aoeDamage);
+                else
+                    extra.OnDashHit(this);
+            }
+
+            if (Time.time - _lastShockwaveFxTime >= 0.08f)
+            {
+                _lastShockwaveFxTime = Time.time;
+                ShockwaveRingFx.Spawn(new Vector3(origin.x, 0.25f, origin.z), effectiveRadius);
+                ProceduralAudioBank.PlayShockwave();
+                PlayerCamera.TriggerShake(0.20f, 0.18f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lightweight self-cleaning procedural 3D expanding shockwave ring for Dash AoE impacts.
+    /// </summary>
+    internal sealed class ShockwaveRingFx : MonoBehaviour
+    {
+        private Material _mat;
+        private float _targetRadius;
+        private float _elapsed;
+        private const float Duration = 0.28f;
+
+        public static void Spawn(Vector3 worldPos, float radius)
+        {
+            var go = new GameObject("DashShockwaveFX");
+            go.transform.position = worldPos;
+            var fx = go.AddComponent<ShockwaveRingFx>();
+            fx.Init(radius);
+        }
+
+        private void Init(float radius)
+        {
+            _targetRadius = Mathf.Max(1.2f, radius);
+            var mf = gameObject.AddComponent<MeshFilter>();
+            mf.sharedMesh = ProceduralMeshKit.GetPylonHaloMesh();
+            var mr = gameObject.AddComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _mat = MaterialPalette.CreateDynamic(
+                new Color(1.00f, 0.72f, 0.18f),
+                0.90f,
+                0.20f,
+                new Color(1.40f, 0.85f, 0.16f));
+            mr.sharedMaterial = _mat;
+            transform.localScale = new Vector3(0.4f, 0.35f, 0.4f);
+        }
+
+        private void Update()
+        {
+            _elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(_elapsed / Duration);
+            float eased = 1f - (1f - t) * (1f - t);
+            float scaleXZ = Mathf.Lerp(0.45f, _targetRadius * 1.15f, eased);
+            float scaleY = Mathf.Lerp(0.45f, 0.08f, t);
+            transform.localScale = new Vector3(scaleXZ, scaleY, scaleXZ);
+
+            if (_mat != null)
+            {
+                float fade = 1f - t;
+                MaterialPalette.SetEmission(_mat, new Color(1.40f, 0.85f, 0.16f) * fade);
+            }
+
+            if (_elapsed >= Duration)
+                Destroy(gameObject);
+        }
+
+        private void OnDestroy()
+        {
+            if (_mat != null)
+            {
+                Destroy(_mat);
+                _mat = null;
             }
         }
     }

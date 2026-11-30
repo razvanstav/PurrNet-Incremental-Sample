@@ -184,6 +184,7 @@ namespace ProgressiveSample
             if (c.RewardJc > 0)
                 EconomyManager.Instance.AddResearchTokens(c.RewardJc);
 
+            ProceduralAudioBank.PlayContractComplete();
             OnContractCompleted?.Invoke(c);
         }
 

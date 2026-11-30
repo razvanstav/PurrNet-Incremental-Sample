@@ -31,6 +31,14 @@ namespace ProgressiveSample
         private TMP_Text _prestigeButtonLabel;
         private bool _confirmingPrestige;
         private float _confirmResetTimer;
+        private TMP_Text _coreStatsText;
+        private Image _coreProgressFill;
+        private TMP_Text _coreProgressLabel;
+        private Button _coreButton;
+        private Image _coreButtonBg;
+        private TMP_Text _coreButtonLabel;
+        private bool _confirmingCoreAscension;
+        private float _confirmCoreTimer;
         private bool _confirmingWipeSave;
         private float _confirmWipeTimer;
         private TMP_Text _saveBtnLabel;
@@ -48,7 +56,9 @@ namespace ProgressiveSample
             "+25% viteză & cargo Drone / niv",
             "Deblochează & accelerează topirea Aliajelor",
             "+15% bonus suplimentar la valuri BOOM",
-            "+6% venit global per Acțiune (AC) / niv"
+            "+6% venit global per Acțiune (AC) / niv",
+            "+25% rază & +20% damage AoE Undă Șoc / niv",
+            "+35% FM la Ascensiune & +20% rază Relee / niv"
         };
 
         private struct ResearchRowUI
@@ -145,6 +155,16 @@ namespace ProgressiveSample
                     }
                 }
 
+                if (_confirmingCoreAscension)
+                {
+                    _confirmCoreTimer -= Time.unscaledDeltaTime;
+                    if (_confirmCoreTimer <= 0f)
+                    {
+                        _confirmingCoreAscension = false;
+                        RefreshContent();
+                    }
+                }
+
                 if (_confirmingWipeSave)
                 {
                     _confirmWipeTimer -= Time.unscaledDeltaTime;
@@ -179,6 +199,8 @@ namespace ProgressiveSample
             if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) return 4;
             if (kb.digit5Key.wasPressedThisFrame || kb.numpad5Key.wasPressedThisFrame) return 5;
             if (kb.digit6Key.wasPressedThisFrame || kb.numpad6Key.wasPressedThisFrame) return 6;
+            if (kb.digit7Key.wasPressedThisFrame || kb.numpad7Key.wasPressedThisFrame) return 7;
+            if (kb.digit8Key.wasPressedThisFrame || kb.numpad8Key.wasPressedThisFrame) return 8;
             return 0;
         }
 
@@ -194,6 +216,7 @@ namespace ProgressiveSample
             if (_modalRoot == null) return;
 
             _confirmingPrestige = false;
+            _confirmingCoreAscension = false;
             _confirmingWipeSave = false;
             UpdateUtilityButtons();
             _modalRoot.SetActive(true);
@@ -201,6 +224,8 @@ namespace ProgressiveSample
 
             if (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen)
                 shop.Hide();
+            if (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen)
+                SettingsModalUI.Instance.Hide();
 
             if (PlayerSuck.LocalInstance != null)
                 PlayerSuck.LocalInstance.ForceCancelSuck();
@@ -215,10 +240,12 @@ namespace ProgressiveSample
         {
             if (_modalRoot == null) return;
             _confirmingPrestige = false;
+            _confirmingCoreAscension = false;
             _modalRoot.SetActive(false);
 
-            bool shopStillOpen = InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen;
-            if (!shopStillOpen && InputManager.Instance != null)
+            bool otherOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
+                             (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
+            if (!otherOpen && InputManager.Instance != null)
                 InputManager.Instance.EnableGameControls();
         }
 
@@ -269,9 +296,10 @@ namespace ProgressiveSample
             // Tab 1: MAGAZIN [TAB] (Instant switch)
             var tabShopBtn = CreateButton(header.transform, "TabShopBtn", "MAGAZIN  [TAB]",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(16f, 0f), new Vector2(185f, 44f),
+                new Vector2(16f, 0f), new Vector2(158f, 44f),
                 new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabShopTxt);
             tabShopTxt.color = new Color(0.68f, 0.78f, 0.90f);
+            tabShopTxt.fontSize = 14f;
             tabShopBtn.onClick.AddListener(() =>
             {
                 if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
@@ -281,9 +309,9 @@ namespace ProgressiveSample
             // Tab 2: LABORATOR [R] (Active)
             var tabLab = CreateBox(header.transform, "TabLab",
                 new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                new Vector2(209f, 0f), new Vector2(185f, 0f),
+                new Vector2(180f, 0f), new Vector2(162f, 0f),
                 new Color(0.14f, 0.17f, 0.23f, 1f));
-            var tabLabTxt = CreateText(tabLab.transform, "Label", "LABORATOR  [R]", 15.5f, TextAlignmentOptions.Center);
+            var tabLabTxt = CreateText(tabLab.transform, "Label", "LABORATOR  [R]", 14.5f, TextAlignmentOptions.Center);
             tabLabTxt.color = new Color(0.32f, 0.85f, 1.00f);
             Stretch(tabLabTxt.rectTransform, 0f, 0f, 0f, 0f);
             var tabLabBar = CreateBox(tabLab.transform, "ActiveBar",
@@ -292,9 +320,22 @@ namespace ProgressiveSample
                 new Color(0.22f, 0.74f, 0.97f, 1f));
             tabLabBar.GetComponent<Image>().raycastTarget = false;
 
+            // Tab 3: SETĂRI [O] (Instant switch)
+            var tabSetBtn = CreateButton(header.transform, "TabSettingsBtn", "SETĂRI  [O]",
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(348f, 0f), new Vector2(132f, 44f),
+                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabSetTxt);
+            tabSetTxt.color = new Color(0.68f, 0.78f, 0.90f);
+            tabSetTxt.fontSize = 14f;
+            tabSetBtn.onClick.AddListener(() =>
+            {
+                if (SettingsModalUI.Instance != null)
+                    SettingsModalUI.Instance.Show();
+            });
+
             // Wallet center
-            _headerWalletText = CreateText(header.transform, "Wallet", "0 Cr  •  0 JC  •  0 AC", 17f, TextAlignmentOptions.Center);
-            SetRect(_headerWalletText.rectTransform, new Vector2(0.34f, 0f), new Vector2(0.88f, 1f), Vector2.zero, Vector2.zero);
+            _headerWalletText = CreateText(header.transform, "Wallet", "0 Cr  •  0 JC  •  0 AC", 15.5f, TextAlignmentOptions.Center);
+            SetRect(_headerWalletText.rectTransform, new Vector2(0.41f, 0f), new Vector2(0.93f, 1f), Vector2.zero, Vector2.zero);
 
             // Close button [X]
             var closeBtn = CreateButton(header.transform, "CloseBtn", "X",
@@ -320,15 +361,15 @@ namespace ProgressiveSample
 
             var defs = ResearchManager.Definitions;
             _rows.Clear();
-            float rowHeight = 72f;
-            float spacing = 8f;
+            float rowHeight = 56f;
+            float spacing = 5f;
 
             for (int i = 0; i < defs.Count; i++)
             {
                 var def = defs[i];
                 var row = CreateBox(leftCol.transform, $"ResearchRow_{def.Id}",
                     new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, -44f - i * (rowHeight + spacing)), new Vector2(-20f, rowHeight),
+                    new Vector2(0f, -39f - i * (rowHeight + spacing)), new Vector2(-20f, rowHeight),
                     new Color(0.12f, 0.15f, 0.21f, 0.98f));
 
                 var btn = row.AddComponent<Button>();
@@ -339,35 +380,35 @@ namespace ProgressiveSample
                         RefreshContent();
                 });
 
-                // Keycap [1..6]
+                // Keycap [1..8]
                 var keyBg = CreateBox(row.transform, "KeyBadge",
                     new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                    new Vector2(10f, 0f), new Vector2(26f, 26f),
+                    new Vector2(10f, 0f), new Vector2(24f, 24f),
                     new Color(0.16f, 0.22f, 0.30f, 1f));
                 keyBg.GetComponent<Image>().raycastTarget = false;
-                var keyTxt = CreateText(keyBg.transform, "Num", (i + 1).ToString(), 13f, TextAlignmentOptions.Center);
+                var keyTxt = CreateText(keyBg.transform, "Num", (i + 1).ToString(), 12.5f, TextAlignmentOptions.Center);
                 keyTxt.color = new Color(0.32f, 0.85f, 1.00f);
                 Stretch(keyTxt.rectTransform, 0f, 0f, 0f, 0f);
 
-                var titleTxt = CreateText(row.transform, "Title", def.TitleRO.ToUpperInvariant(), 14.5f, TextAlignmentOptions.Left);
-                SetRect(titleTxt.rectTransform, new Vector2(0f, 0.50f), new Vector2(0.68f, 1f), new Vector2(46f, 0f), new Vector2(-4f, -6f));
+                var titleTxt = CreateText(row.transform, "Title", def.TitleRO.ToUpperInvariant(), 13.5f, TextAlignmentOptions.Left);
+                SetRect(titleTxt.rectTransform, new Vector2(0f, 0.50f), new Vector2(0.68f, 1f), new Vector2(44f, 0f), new Vector2(-4f, -4f));
 
-                var lvlTxt = CreateText(row.transform, "Level", "LV 0/5", 12.5f, TextAlignmentOptions.Right);
+                var lvlTxt = CreateText(row.transform, "Level", "LV 0/5", 12f, TextAlignmentOptions.Right);
                 lvlTxt.color = new Color(0.62f, 0.72f, 0.84f);
-                SetRect(lvlTxt.rectTransform, new Vector2(0.60f, 0.50f), new Vector2(0.79f, 1f), Vector2.zero, new Vector2(-6f, -6f));
+                SetRect(lvlTxt.rectTransform, new Vector2(0.60f, 0.50f), new Vector2(0.79f, 1f), Vector2.zero, new Vector2(-6f, -4f));
 
                 string compactEffect = i < CompactResearchEffects.Length ? CompactResearchEffects[i] : def.DescriptionRO;
-                var effectTxt = CreateText(row.transform, "Effect", compactEffect, 12.5f, TextAlignmentOptions.Left);
+                var effectTxt = CreateText(row.transform, "Effect", compactEffect, 11.5f, TextAlignmentOptions.Left);
                 effectTxt.fontStyle = FontStyles.Normal;
                 effectTxt.color = new Color(0.74f, 0.83f, 0.93f);
-                SetRect(effectTxt.rectTransform, new Vector2(0f, 0f), new Vector2(0.79f, 0.50f), new Vector2(46f, 6f), new Vector2(-6f, 0f));
+                SetRect(effectTxt.rectTransform, new Vector2(0f, 0f), new Vector2(0.79f, 0.50f), new Vector2(44f, 4f), new Vector2(-6f, 0f));
 
                 var priceChip = CreateBox(row.transform, "PriceChip",
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                    new Vector2(-12f, 0f), new Vector2(104f, 38f),
+                    new Vector2(-10f, 0f), new Vector2(96f, 32f),
                     new Color(0.12f, 0.48f, 0.68f, 1f));
                 priceChip.GetComponent<Image>().raycastTarget = false;
-                var costTxt = CreateText(priceChip.transform, "Cost", "2 JC", 14.5f, TextAlignmentOptions.Center);
+                var costTxt = CreateText(priceChip.transform, "Cost", "2 JC", 13.5f, TextAlignmentOptions.Center);
                 Stretch(costTxt.rectTransform, 4f, 0f, -4f, 0f);
 
                 _rows.Add(new ResearchRowUI
@@ -383,57 +424,56 @@ namespace ProgressiveSample
                 });
             }
 
-            // Right Top: RAFINĂRIE ALIAJE
+            // Right Top: RAFINĂRIE ALIAJE (0.70 .. 1.0)
             var refCard = CreateBox(win.transform, "RefineryCard",
-                new Vector2(0.57f, 0.54f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.57f, 0.70f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, Vector2.zero, new Color(0.088f, 0.110f, 0.152f, 0.94f));
-            SetRect(refCard.GetComponent<RectTransform>(), new Vector2(0.57f, 0.56f), new Vector2(1f, 1f), new Vector2(8f, 8f), new Vector2(-16f, -72f));
+            SetRect(refCard.GetComponent<RectTransform>(), new Vector2(0.57f, 0.70f), new Vector2(1f, 1f), new Vector2(8f, 6f), new Vector2(-16f, -72f));
 
             var refAccent = CreateBox(refCard.transform, "Accent",
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
                 Vector2.zero, new Vector2(0f, 3f), new Color(0.98f, 0.57f, 0.24f, 1f));
             refAccent.GetComponent<Image>().raycastTarget = false;
 
-            var refTitle = CreateText(refCard.transform, "RefTitle", "RAFINĂRIE AUTOMATĂ DE ALIAJE", 14f, TextAlignmentOptions.Left);
+            var refTitle = CreateText(refCard.transform, "RefTitle", "RAFINĂRIE AUTOMATĂ DE ALIAJE", 13.5f, TextAlignmentOptions.Left);
             refTitle.color = new Color(0.98f, 0.65f, 0.28f);
-            SetRect(refTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(16f, -38f), new Vector2(-6f, -8f));
+            SetRect(refTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(14f, -34f), new Vector2(-6f, -6f));
 
             var refBadge = CreateBox(refCard.transform, "StatusBadge",
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-14f, -12f), new Vector2(108f, 24f),
+                new Vector2(-12f, -9f), new Vector2(102f, 22f),
                 new Color(0.45f, 0.22f, 0.16f, 1f));
             refBadge.GetComponent<Image>().raycastTarget = false;
             _refineryBadgeBg = refBadge.GetComponent<Image>();
-            _refineryBadgeText = CreateText(refBadge.transform, "Txt", "BLOCATĂ", 12f, TextAlignmentOptions.Center);
+            _refineryBadgeText = CreateText(refBadge.transform, "Txt", "BLOCATĂ", 11.5f, TextAlignmentOptions.Center);
             Stretch(_refineryBadgeText.rectTransform, 0f, 0f, 0f, 0f);
 
-            _refineryStatsText = CreateText(refCard.transform, "RefineryStats", "", 14.5f, TextAlignmentOptions.TopLeft);
+            _refineryStatsText = CreateText(refCard.transform, "RefineryStats", "", 13f, TextAlignmentOptions.TopLeft);
             _refineryStatsText.fontStyle = FontStyles.Normal;
-            SetRect(_refineryStatsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -48f));
+            SetRect(_refineryStatsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 8f), new Vector2(-14f, -38f));
 
-            // Right Bottom: PRESTIGIU FRANCIZĂ (AC)
+            // Right Middle: PRESTIGIU FRANCIZĂ (AC) (0.35 .. 0.70)
             var presCard = CreateBox(win.transform, "PrestigeCard",
-                new Vector2(0.57f, 0f), new Vector2(1f, 0.56f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.57f, 0.35f), new Vector2(1f, 0.70f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, Vector2.zero, new Color(0.110f, 0.098f, 0.088f, 0.96f));
-            SetRect(presCard.GetComponent<RectTransform>(), new Vector2(0.57f, 0f), new Vector2(1f, 0.56f), new Vector2(8f, 44f), new Vector2(-16f, -6f));
+            SetRect(presCard.GetComponent<RectTransform>(), new Vector2(0.57f, 0.36f), new Vector2(1f, 0.70f), new Vector2(8f, 4f), new Vector2(-16f, -4f));
 
             var presAccent = CreateBox(presCard.transform, "Accent",
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
                 Vector2.zero, new Vector2(0f, 3f), new Color(0.96f, 0.72f, 0.14f, 1f));
             presAccent.GetComponent<Image>().raycastTarget = false;
 
-            var presTitle = CreateText(presCard.transform, "PresTitle", "FRANCIZĂ CORPORATIVĂ (PRESTIGIU)", 14f, TextAlignmentOptions.Left);
+            var presTitle = CreateText(presCard.transform, "PresTitle", "PRESTIGIU T1 · FRANCIZĂ (AC)", 13.5f, TextAlignmentOptions.Left);
             presTitle.color = new Color(1.00f, 0.82f, 0.25f);
-            SetRect(presTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -38f), new Vector2(-16f, -8f));
+            SetRect(presTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -32f), new Vector2(-14f, -6f));
 
-            _prestigeStatsText = CreateText(presCard.transform, "PrestigeStats", "", 14.5f, TextAlignmentOptions.TopLeft);
+            _prestigeStatsText = CreateText(presCard.transform, "PrestigeStats", "", 13f, TextAlignmentOptions.TopLeft);
             _prestigeStatsText.fontStyle = FontStyles.Normal;
-            SetRect(_prestigeStatsText.rectTransform, new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(16f, 0f), new Vector2(-16f, -44f));
+            SetRect(_prestigeStatsText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-14f, -34f));
 
-            // Progress bar toward 100K Cr
             var barBg = CreateBox(presCard.transform, "ProgressBG",
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 78f), new Vector2(-32f, 22f),
+                new Vector2(0f, 54f), new Vector2(-28f, 18f),
                 new Color(0.18f, 0.16f, 0.14f, 1f));
             barBg.GetComponent<Image>().raycastTarget = false;
 
@@ -443,15 +483,58 @@ namespace ProgressiveSample
             _prestigeProgressFill = barFill.GetComponent<Image>();
             _prestigeProgressFill.raycastTarget = false;
 
-            _prestigeProgressLabel = CreateText(barBg.transform, "Label", "0%  (0 / 100K Cr)", 12.5f, TextAlignmentOptions.Center);
+            _prestigeProgressLabel = CreateText(barBg.transform, "Label", "0%  (0 / 100K Cr)", 11.5f, TextAlignmentOptions.Center);
             Stretch(_prestigeProgressLabel.rectTransform, 6f, 0f, -6f, 0f);
 
             _prestigeButton = CreateButton(presCard.transform, "PrestigeBtn", "LANSARE FRANCIZĂ",
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 16f), new Vector2(-32f, 48f),
+                new Vector2(0f, 10f), new Vector2(-28f, 38f),
                 new Color(0.84f, 0.54f, 0.10f, 1f), out _prestigeButtonLabel);
+            _prestigeButtonLabel.fontSize = 13.5f;
             _prestigeButtonBg = _prestigeButton.GetComponent<Image>();
             _prestigeButton.onClick.AddListener(OnPrestigeClicked);
+
+            // Right Bottom: PRESTIGIU T2 · ASCENSIUNE MIEZ (FM) (0.0 .. 0.36)
+            var coreCard = CreateBox(win.transform, "CoreAscensionCard",
+                new Vector2(0.57f, 0f), new Vector2(1f, 0.36f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, Vector2.zero, new Color(0.115f, 0.082f, 0.145f, 0.96f));
+            SetRect(coreCard.GetComponent<RectTransform>(), new Vector2(0.57f, 0f), new Vector2(1f, 0.36f), new Vector2(8f, 44f), new Vector2(-16f, -4f));
+
+            var coreAccent = CreateBox(coreCard.transform, "Accent",
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                Vector2.zero, new Vector2(0f, 3f), new Color(0.78f, 0.38f, 1.00f, 1f));
+            coreAccent.GetComponent<Image>().raycastTarget = false;
+
+            var coreTitle = CreateText(coreCard.transform, "CoreTitle", "PRESTIGIU T2 · ASCENSIUNE MIEZ (FM)", 13.5f, TextAlignmentOptions.Left);
+            coreTitle.color = new Color(0.84f, 0.54f, 1.00f);
+            SetRect(coreTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -32f), new Vector2(-14f, -6f));
+
+            _coreStatsText = CreateText(coreCard.transform, "CoreStats", "", 13f, TextAlignmentOptions.TopLeft);
+            _coreStatsText.fontStyle = FontStyles.Normal;
+            SetRect(_coreStatsText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-14f, -34f));
+
+            var coreBarBg = CreateBox(coreCard.transform, "CoreProgressBG",
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 54f), new Vector2(-28f, 18f),
+                new Color(0.18f, 0.13f, 0.24f, 1f));
+            coreBarBg.GetComponent<Image>().raycastTarget = false;
+
+            var coreBarFill = CreateBox(coreBarBg.transform, "Fill",
+                Vector2.zero, new Vector2(0f, 1f), new Vector2(0f, 0.5f),
+                Vector2.zero, Vector2.zero, new Color(0.76f, 0.34f, 1.00f, 1f));
+            _coreProgressFill = coreBarFill.GetComponent<Image>();
+            _coreProgressFill.raycastTarget = false;
+
+            _coreProgressLabel = CreateText(coreBarBg.transform, "Label", "0%  (0 / 50 AC)", 11.5f, TextAlignmentOptions.Center);
+            Stretch(_coreProgressLabel.rectTransform, 6f, 0f, -6f, 0f);
+
+            _coreButton = CreateButton(coreCard.transform, "CoreBtn", "ASCENSIUNE MIEZ",
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 10f), new Vector2(-28f, 38f),
+                new Color(0.56f, 0.24f, 0.78f, 1f), out _coreButtonLabel);
+            _coreButtonLabel.fontSize = 13.5f;
+            _coreButtonBg = _coreButton.GetComponent<Image>();
+            _coreButton.onClick.AddListener(OnCoreAscensionClicked);
 
             // Footer strip (34px) with quick Save & 2-click Wipe Save buttons
             var footer = CreateBox(win.transform, "Footer",
@@ -459,8 +542,8 @@ namespace ProgressiveSample
                 Vector2.zero, new Vector2(0f, 34f),
                 new Color(0.05f, 0.065f, 0.095f, 1f));
             var footerTxt = CreateText(footer.transform, "Hint",
-                "[1-6] Cercetare   •   [TAB] Magazin   •   JC & AC sunt permanente   •   [ESC] Închide",
-                12.5f, TextAlignmentOptions.Left);
+                "[1-8] Cercetare   •   [TAB] Magazin   •   [O] Setări   •   JC & FM sunt permanente   •   [ESC] Închide",
+                12f, TextAlignmentOptions.Left);
             footerTxt.fontStyle = FontStyles.Normal;
             footerTxt.color = new Color(0.66f, 0.75f, 0.86f);
             Stretch(footerTxt.rectTransform, 16f, 0f, -270f, 0f);
@@ -543,6 +626,24 @@ namespace ProgressiveSample
                 Hide();
         }
 
+        private void OnCoreAscensionClicked()
+        {
+            if (PrestigeManager.Instance == null || !PrestigeManager.Instance.CanCoreAscend)
+                return;
+
+            if (!_confirmingCoreAscension)
+            {
+                _confirmingCoreAscension = true;
+                _confirmCoreTimer = 4.0f;
+                RefreshDynamicPanels();
+                return;
+            }
+
+            _confirmingCoreAscension = false;
+            if (PrestigeManager.Instance.TryExecuteCoreAscension())
+                Hide();
+        }
+
         private void RefreshContent()
         {
             var econ = EconomyManager.Instance;
@@ -590,8 +691,11 @@ namespace ProgressiveSample
 
             if (_headerWalletText != null)
             {
+                string fmStr = econ.CoreShards > BigDouble.Zero
+                    ? $"  •  <color=#C084FC>{econ.CoreShards.Format()} FM</color>"
+                    : "";
                 _headerWalletText.text =
-                    $"<color=#FBBF24>{econ.Credits.Format()} Cr</color>   •   <color=#38BDF8>{econ.ResearchTokens} JC</color>   •   <color=#FFD166>{econ.CorporateShares.Format()} AC (x{econ.PrestigeGlobalMultiplierBig.Format(2, false)})</color>";
+                    $"<color=#FBBF24>{econ.Credits.Format()} Cr</color>  •  <color=#38BDF8>{econ.ResearchTokens} JC</color>  •  <color=#FFD166>{econ.CorporateShares.Format()} AC</color>{fmStr}  <color=#56F08A>(x{econ.PrestigeGlobalMultiplierBig.Format(2, false)})</color>";
             }
 
             if (_refineryStatsText != null)
@@ -612,12 +716,14 @@ namespace ProgressiveSample
                 else
                 {
                     float interval = refCtrl != null ? refCtrl.SmeltIntervalSeconds : 4f;
+                    int pct = refCtrl != null ? Mathf.RoundToInt(refCtrl.SmeltProgressNormalized * 100f) : 0;
+                    string activeRec = refCtrl != null ? refCtrl.ActiveRecipeNameRO : "—";
                     if (_refineryBadgeText != null) _refineryBadgeText.text = $"ACTIVĂ LV {refLvl}";
                     if (_refineryBadgeBg != null) _refineryBadgeBg.color = new Color(0.11f, 0.50f, 0.28f, 1f);
                     _refineryStatsText.text =
-                        $"Ciclu topire:  <b>{interval:F1}s</b>   •   Calitate:  <color=#56F08A><b>+{Mathf.RoundToInt((refLvl - 1) * 20f)}%</b></color>\n" +
-                        $"Aliaje produse:  <color=#FFD166><b>{crafted}</b></color>   •   Rețete active:  <b>8 / 8</b>\n" +
-                        "<color=#94A3B8>Prioritate automată pe cel mai valoros material din Siloz.</color>";
+                        $"Ciclu: <b>{interval:F1}s</b>  •  Calitate: <color=#56F08A><b>+{Mathf.RoundToInt((refLvl - 1) * 20f)}%</b></color>  •  Produse: <color=#FFD166><b>{crafted}</b></color>\n" +
+                        $"Topire activă: <color=#FB923C><b>{activeRec}</b></color>  <b>[{pct}%]</b>\n" +
+                        "<color=#94A3B8>8 rețete automate (Brichetă → Nucleu Singularitate x3.60)</color>";
                 }
             }
 
@@ -661,6 +767,48 @@ namespace ProgressiveSample
                     {
                         _prestigeButtonBg.color = new Color(0.86f, 0.56f, 0.10f, 1f);
                         _prestigeButtonLabel.text = $"LANSARE FRANCIZĂ  (+{claimable.Format()} AC)";
+                    }
+                }
+            }
+
+            if (_coreStatsText != null && PrestigeManager.Instance != null)
+            {
+                var pm = PrestigeManager.Instance;
+                BigDouble claimFm = pm.CalculateClaimableCoreShards();
+                BigDouble nextFmMult = BigDouble.Pow(BigDouble.One + econ.CoreShards + claimFm, 1.5);
+
+                _coreStatsText.text =
+                    $"Ascensiuni: <b>{pm.CoreAscensionCount}</b>  •  Fragmente: <color=#C084FC><b>{econ.CoreShards.Format()} FM</b></color>  (x{econ.CoreAscensionMultiplierBig.Format(2, false)})\n" +
+                    $"<color=#94A3B8>Convertește AC în FM exponențial (1+FM)^1.5  |  Păstrează: JC & FM</color>";
+
+                float coreProg = Mathf.Clamp01(pm.CoreAscensionProgressNormalized);
+                if (_coreProgressFill != null)
+                    _coreProgressFill.rectTransform.anchorMax = new Vector2(coreProg, 1f);
+                if (_coreProgressLabel != null)
+                {
+                    _coreProgressLabel.text = coreProg >= 1f
+                        ? $"PRAG ATINS  ({econ.CorporateShares.Format()} AC)"
+                        : $"{Mathf.RoundToInt(coreProg * 100f)}%  ({econ.CorporateShares.Format()} / 50 AC)";
+                }
+
+                if (_coreButton != null && _coreButtonLabel != null)
+                {
+                    bool canCore = pm.CanCoreAscend;
+                    _coreButton.interactable = canCore;
+                    if (!canCore)
+                    {
+                        _coreButtonBg.color = new Color(0.22f, 0.18f, 0.28f, 1f);
+                        _coreButtonLabel.text = "NECESITĂ 50 AC PENTRU ASCENSIUNE";
+                    }
+                    else if (_confirmingCoreAscension)
+                    {
+                        _coreButtonBg.color = new Color(0.84f, 0.22f, 0.34f, 1f);
+                        _coreButtonLabel.text = $"CONFIRMĂ ASCENSIUNE?  (+{claimFm.Format()} FM → x{nextFmMult.Format(2, false)})";
+                    }
+                    else
+                    {
+                        _coreButtonBg.color = new Color(0.58f, 0.24f, 0.82f, 1f);
+                        _coreButtonLabel.text = $"ASCENSIUNE MIEZ  (+{claimFm.Format()} FM)";
                     }
                 }
             }

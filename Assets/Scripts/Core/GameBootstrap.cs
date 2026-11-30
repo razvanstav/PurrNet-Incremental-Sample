@@ -15,12 +15,38 @@ namespace ProgressiveSample
     /// </summary>
     public static class GameBootstrap
     {
+        private static bool _displayConfigured;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic()
+        {
+            _displayConfigured = false;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void OnAfterSceneLoad()
         {
+            ApplyHighResDisplayDefaults();
             SceneManager.sceneLoaded -= HandleSceneLoaded;
             SceneManager.sceneLoaded += HandleSceneLoaded;
             BootstrapCurrentScene();
+        }
+
+        private static void ApplyHighResDisplayDefaults()
+        {
+            if (_displayConfigured) return;
+            _displayConfigured = true;
+
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+#if !UNITY_EDITOR
+            if (Display.main != null && Display.main.systemWidth > 0 && Display.main.systemHeight > 0)
+            {
+                int nativeW = Display.main.systemWidth;
+                int nativeH = Display.main.systemHeight;
+                if (Screen.width < nativeW || Screen.height < nativeH)
+                    Screen.SetResolution(nativeW, nativeH, FullScreenMode.FullScreenWindow);
+            }
+#endif
         }
 
         private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -40,6 +66,8 @@ namespace ProgressiveSample
             {
                 var host = new GameObject("[SoloIncrementalSystems]");
                 host.AddComponent<RomanianFontFallbackInstaller>();
+                host.AddComponent<ProceduralAudioBank>();
+                host.AddComponent<WorldVfxManager>();
                 host.AddComponent<EconomyManager>();
                 host.AddComponent<ResearchManager>();
                 host.AddComponent<MarketManager>();
@@ -51,8 +79,11 @@ namespace ProgressiveSample
                 host.AddComponent<ProceduralWorldRings>();
                 host.AddComponent<WorldEventManager>();
                 host.AddComponent<DroneFleetManager>();
+                host.AddComponent<FieldRelayManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
+                host.AddComponent<TacticalRadarUI>();
                 host.AddComponent<ResearchAndPrestigeUI>();
+                host.AddComponent<SettingsModalUI>();
             }
 
             // Ensure MegaShredderController is attached to Base and economy bindings are wired
@@ -128,12 +159,12 @@ namespace ProgressiveSample
                     "Liberation Sans"
                 };
 
-                Font osFont = Font.CreateDynamicFontFromOSFont(preferredOsFonts, 42);
+                Font osFont = Font.CreateDynamicFontFromOSFont(preferredOsFonts, 64);
                 if (osFont == null)
                 {
                     string[] installed = Font.GetOSInstalledFontNames();
                     if (installed != null && installed.Length > 0)
-                        osFont = Font.CreateDynamicFontFromOSFont(installed[0], 42);
+                        osFont = Font.CreateDynamicFontFromOSFont(installed[0], 64);
                 }
 
                 if (osFont == null)

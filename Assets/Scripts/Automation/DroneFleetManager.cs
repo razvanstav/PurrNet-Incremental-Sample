@@ -17,6 +17,17 @@ namespace ProgressiveSample
 
         public int ActiveDroneCount => _drones.Count;
 
+        public void FillActivePositions(List<Vector3> target)
+        {
+            if (target == null) return;
+            target.Clear();
+            for (int i = 0; i < _drones.Count; i++)
+            {
+                if (_drones[i] != null)
+                    target.Add(_drones[i].transform.position);
+            }
+        }
+
         public static int GetEffectiveMaxRing()
         {
             int reach = Mathf.Max(1, PlayerUpgrades.DroneRingReach);
@@ -115,8 +126,9 @@ namespace ProgressiveSample
             if (count <= 0) return 0.0;
 
             float speedMult = Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier) * ResearchManager.DroneResearchMultiplier;
-            double flightSpeed = 9.5 * speedMult;
-            double avgOneWayDist = Math.Max(15.0, ring.InnerRadius + 14.0);
+            double hyperCruiseMult = 1.0 + ring.InnerRadius / 180.0;
+            double flightSpeed = 11.5 * speedMult * hyperCruiseMult;
+            double avgOneWayDist = Math.Max(22.0, ring.InnerRadius + 30.0);
             double mineSec = Math.Clamp(2.5 / Math.Sqrt(speedMult), 0.65, 2.5);
             double tripSec = (2.0 * avgOneWayDist / flightSpeed) + mineSec;
             double yieldPerTrip = Math.Max(1.0, PlayerUpgrades.WoodPerTree * ring.YieldMultiplier * (0.65 + 0.35 * speedMult));

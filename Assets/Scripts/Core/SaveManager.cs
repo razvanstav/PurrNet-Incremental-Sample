@@ -14,9 +14,17 @@ namespace ProgressiveSample
     }
 
     [Serializable]
+    public struct SavedVector3
+    {
+        public float x;
+        public float y;
+        public float z;
+    }
+
+    [Serializable]
     public class GameSaveData
     {
-        public int version = 2;
+        public int version = 3;
         public long lastSaveUnixSeconds;
         public BigDouble credits;
         public BigDouble totalCreditsRun;
@@ -28,7 +36,9 @@ namespace ProgressiveSample
         public double[] siloAmounts = new double[ResourceCatalog.ResourceCount];
         public List<SavedNodeLevel> upgradeLevels = new();
         public List<SavedNodeLevel> researchLevels = new();
+        public List<SavedVector3> fieldRelays = new();
         public int prestigeCount;
+        public int coreAscensionCount;
         public long totalAlloysCrafted;
         public int completedContracts;
         public long nodesHarvested;
@@ -190,7 +200,7 @@ namespace ProgressiveSample
                 }
 
                 if (PrestigeManager.Instance != null)
-                    PrestigeManager.Instance.LoadState(data.prestigeCount);
+                    PrestigeManager.Instance.LoadState(data.prestigeCount, data.coreAscensionCount);
 
                 if (AlloyRefineryController.Instance != null)
                     AlloyRefineryController.Instance.LoadStats(data.totalAlloysCrafted);
@@ -203,6 +213,9 @@ namespace ProgressiveSample
                     upgrades.ApplySavedLevels(data.upgradeLevels);
                     CacheUpgradeLevels();
                 }
+
+                if (FieldRelayManager.Instance != null && data.fieldRelays != null)
+                    FieldRelayManager.Instance.LoadSavedPositions(data.fieldRelays);
 
                 if (EconomyManager.Instance != null)
                 {
@@ -281,7 +294,7 @@ namespace ProgressiveSample
                 var econ = EconomyManager.Instance;
                 var data = new GameSaveData
                 {
-                    version = 2,
+                    version = 3,
                     lastSaveUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     credits = econ.Credits,
                     totalCreditsRun = econ.TotalCreditsRun,
@@ -292,11 +305,15 @@ namespace ProgressiveSample
                     totalItemsShredded = econ.TotalItemsShredded,
                     siloAmounts = new double[ResourceCatalog.ResourceCount],
                     prestigeCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.PrestigeCount : 0,
+                    coreAscensionCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.CoreAscensionCount : 0,
                     totalAlloysCrafted = AlloyRefineryController.Instance != null ? AlloyRefineryController.Instance.TotalAlloysCrafted : 0,
                     completedContracts = ContractManager.Instance != null ? ContractManager.Instance.CompletedCount : 0,
                     nodesHarvested = ContractManager.Instance != null ? ContractManager.Instance.NodesHarvested : 0,
                     meteorsSmashed = ContractManager.Instance != null ? ContractManager.Instance.MeteorsSmashed : 0
                 };
+
+                if (FieldRelayManager.Instance != null)
+                    FieldRelayManager.Instance.CollectSavedPositions(data.fieldRelays);
 
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     data.siloAmounts[i] = econ.GetSiloAmount((ResourceType)i);
@@ -391,6 +408,9 @@ namespace ProgressiveSample
 
             if (DroneFleetManager.Instance != null)
                 DroneFleetManager.Instance.ResetFleet();
+
+            if (FieldRelayManager.Instance != null)
+                FieldRelayManager.Instance.ResetAllRelays();
 
             if (EconomyManager.Instance != null)
             {
