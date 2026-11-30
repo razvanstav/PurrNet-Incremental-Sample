@@ -200,6 +200,9 @@ namespace ProgressiveSample
 
         public void DespawnLoot()
         {
+            // Destroy is deferred, so other collectors can still see this body during the current frame.
+            if (_rigidbody != null) _rigidbody.isKinematic = true;
+            ToggleColliders(false);
             if (isSpawned)
                 Despawn();
             else

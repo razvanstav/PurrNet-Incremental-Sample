@@ -54,6 +54,19 @@ namespace ProgressiveSample
         public const float WorldOuterRadius = 2500f;
         public const float PlayerBoundaryRadius = 2520f;
 
+        public static float AccessibleRadius
+        {
+            get
+            {
+                if (ForestExpedition.Instance != null && !ForestExpedition.Instance.CopperUnlocked) return Rings[0].OuterRadius;
+                if (CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked) return Rings[1].OuterRadius;
+                if (GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked) return Rings[2].OuterRadius;
+                if (CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked) return Rings[3].OuterRadius;
+                if (CoreExpedition.Instance != null && PlayerUpgrades.PiercingTier < 6) return Rings[4].OuterRadius;
+                return PlayerBoundaryRadius;
+            }
+        }
+
         private static readonly BiomeRingInfo[] Rings =
         {
             new(
@@ -74,7 +87,7 @@ namespace ProgressiveSample
                 biomeNameRO: "Cariera de Calcar & Cupru",
                 innerRadius: 160f,
                 outerRadius: 380f,
-                nodeMaxHealth: 45,
+                nodeMaxHealth: 65,
                 requiredPiercingTier: 2,
                 yieldMultiplier: 1.4,
                 minSpacing: 3.1f,
@@ -86,7 +99,7 @@ namespace ProgressiveSample
                 biomeNameRO: "Seifurile Aurifere",
                 innerRadius: 380f,
                 outerRadius: 680f,
-                nodeMaxHealth: 180,
+                nodeMaxHealth: 420,
                 requiredPiercingTier: 3,
                 yieldMultiplier: 1.85,
                 minSpacing: 3.4f,
@@ -150,6 +163,12 @@ namespace ProgressiveSample
         public static float GetDepthHealthMultiplier(BiomeRingInfo ring, float distanceFromCenter)
         {
             float depth = GetDepthProgress(ring, distanceFromCenter);
+            if (ring.ResourceType == ResourceType.Copper)
+                return 1f + 10f * depth;
+            if (ring.ResourceType == ResourceType.Gold)
+                return 1f + 5f * depth;
+            if (ring.ResourceType == ResourceType.Crystal)
+                return 1f + 4f * depth;
             return 1.0f + depth * 1.0f; // x1.0 -> x2.0
         }
 

@@ -24,6 +24,10 @@ namespace ProgressiveSample
         private Image _heatFillImage;
         private TMP_Text _compactLoadoutText;
         private TMP_Text _contractText;
+        private GameObject _forestObjectiveCard;
+        private TMP_Text _forestObjectiveTitle;
+        private TMP_Text _forestObjectiveText;
+        private float _copperSummaryUntil = -1f;
         private TMP_Text _biomeHeaderText;
         private TMP_Text _biomeSubText;
         private GameObject _eventPill;
@@ -130,6 +134,7 @@ namespace ProgressiveSample
 
         private void HandleGlobalShortcuts()
         {
+            if (CoreVictoryUI.BlocksGameInput) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -193,6 +198,9 @@ namespace ProgressiveSample
 
             _compactLoadoutText = CreateText(leftCard.transform, "Loadout", "RUCSAC 0/8 | DRONE 0/12", 13f, TextAlignmentOptions.Left);
             _compactLoadoutText.color = new Color(0.76f, 0.85f, 0.94f);
+            _compactLoadoutText.enableAutoSizing = true;
+            _compactLoadoutText.fontSizeMin = 10.5f;
+            _compactLoadoutText.fontSizeMax = 13f;
             PlaceLine(_compactLoadoutText.rectTransform, -118f, 24f);
 
             // 1b. TOP-LEFT (below Industrial): Compact CS Tactical Mission Card (328 x 52)
@@ -248,6 +256,22 @@ namespace ProgressiveSample
             _marketBoardText.fontStyle = FontStyles.Normal;
             _marketBoardText.color = new Color(0.68f, 0.78f, 0.88f);
             SetRect(_marketBoardText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(10f, 4f), new Vector2(-14f, 0f));
+
+            _forestObjectiveCard = CreatePanel(root.transform, "ForestObjective",
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-20f, -228f), new Vector2(314f, 106f),
+                new Color(0.065f, 0.082f, 0.115f, 0.94f));
+            Color objectiveColor = new Color(0.68f, 0.90f, 1.00f);
+            AddRightAccent(_forestObjectiveCard.transform, objectiveColor);
+            _forestObjectiveTitle = CreateText(_forestObjectiveCard.transform, "Title", "DRUMUL SPRE CUPRU", 12f, TextAlignmentOptions.Left);
+            _forestObjectiveTitle.color = objectiveColor;
+            SetRect(_forestObjectiveTitle.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(12f, -24f), new Vector2(-12f, -5f));
+            _forestObjectiveText = CreateText(_forestObjectiveCard.transform, "NextStep", "", 15f, TextAlignmentOptions.Left);
+            _forestObjectiveText.enableAutoSizing = true;
+            _forestObjectiveText.fontSizeMin = 12f;
+            _forestObjectiveText.fontSizeMax = 15f;
+            SetRect(_forestObjectiveText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 6f), new Vector2(-12f, -25f));
+            _forestObjectiveCard.SetActive(false);
 
             // 4. BOTTOM-RIGHT: Minimal Single-Line CS Keycap Strip (910 x 32)
             var controlsBar = CreatePanel(root.transform, "ControlsStrip",
@@ -324,7 +348,9 @@ namespace ProgressiveSample
                         sb.Append($"<color=#{hex}>{resInfo.ShortNameRO} {new BigDouble(amt).Format()}</color>");
                         shown++;
                     }
-                    _siloBreakdownText.text = shown > 0 ? sb.ToString() : "Siloz gol — colectează din pădure";
+                    _siloBreakdownText.text = shown > 0 ? sb.ToString() :
+                        DroneFleetManager.ForestryDroneCount == 2 ? "Dronele aduc lemnul de la gater" :
+                        DroneFleetManager.HasForestryDrone ? "Drona aduce lemnul la tocător" : "Siloz gol — colectează din pădure";
                 }
             }
 
@@ -362,6 +388,8 @@ namespace ProgressiveSample
                 string droneStr = drones > 0
                     ? $"<color=#34D399>DRONE {drones}/12</color>"
                     : "DRONE 0/12";
+                if (DroneFleetManager.HasForestryDrone)
+                    droneStr += $" · {DroneFleetManager.ForestryDroneCount} la lemn";
                 string relayStr = "";
                 if (PlayerUpgrades.FieldRelayCount > 0)
                 {
@@ -373,6 +401,8 @@ namespace ProgressiveSample
 
             if (_contractText != null && ContractManager.Instance != null)
                 _contractText.text = ContractManager.Instance.GetCompactHudLine();
+
+            RefreshForestObjective();
 
             if (hasPlayer)
             {
@@ -409,6 +439,69 @@ namespace ProgressiveSample
                     _marketBoardText.text = sb.ToString();
                 }
             }
+        }
+
+        private void RefreshForestObjective()
+        {
+            if (_forestObjectiveCard == null) return;
+            var expedition = ForestExpedition.Instance;
+            if (expedition == null) return;
+
+            string title = "DRUMUL SPRE CUPRU";
+            string objective = expedition.ObjectiveText;
+            if (expedition.CopperUnlocked)
+            {
+                if (_copperSummaryUntil < 0f)
+                    _copperSummaryUntil = Time.unscaledTime + 45f;
+                var copper = CopperExpedition.Instance;
+                title = copper != null && copper.GoldUnlocked ? "DRUM DESCHIS SPRE AUR" : "CARIERA DE CUPRU";
+                objective = copper != null ? copper.ObjectiveText : "";
+                var gold = GoldExpedition.Instance;
+                if (copper != null && copper.GoldUnlocked && gold != null)
+                {
+                    var crystal = CrystalExpedition.Instance;
+                    if (gold.CrystalUnlocked && crystal != null)
+                    {
+                        title = crystal.MeteoriteUnlocked ? "CENTURA DE IMPACT" : "CAVERNELE DE CRISTAL";
+                        objective = crystal.ObjectiveText;
+                        if (crystal.MeteoriteUnlocked && CoreExpedition.Instance != null)
+                        {
+                            title = "ULTIMA LIVRARE";
+                            objective = CoreExpedition.Instance.ObjectiveText;
+                        }
+                    }
+                    else
+                    {
+                        title = "SEIFURILE AURIFERE";
+                        objective = gold.ObjectiveText;
+                    }
+                }
+                else if (expedition.CopperSeconds > 0f && Time.unscaledTime < _copperSummaryUntil)
+                {
+                    if (expedition.FirstFlightSeconds > 0f) title += $" · Zbor {FormatSplit(expedition.FirstFlightSeconds)}";
+                    title += $" · Colos {FormatSplit(expedition.CopperSeconds)}";
+                }
+            }
+            else
+            {
+                _copperSummaryUntil = -1f;
+                if (expedition.FirstFlightSeconds > 0f)
+                    title += $"   ·   PRIMUL ZBOR {FormatSplit(expedition.FirstFlightSeconds)}";
+            }
+            bool visible = !string.IsNullOrEmpty(objective);
+            if (_forestObjectiveCard.activeSelf != visible)
+                _forestObjectiveCard.SetActive(visible);
+            if (visible)
+            {
+                _forestObjectiveTitle.text = title;
+                _forestObjectiveText.text = objective;
+            }
+        }
+
+        private static string FormatSplit(float activeSeconds)
+        {
+            int seconds = Mathf.FloorToInt(activeSeconds);
+            return $"{seconds / 60}:{seconds % 60:00}";
         }
 
         private void RefreshEventPill(Vector3 playerPos, bool hasPlayer)
@@ -476,13 +569,16 @@ namespace ProgressiveSample
                 ? $"<color=#FF6B6B>CERE T{ring.RequiredPiercingTier}!</color>"
                 : $"<color=#38BDF8>T{tier}/6</color>";
 
-            _biomeSubText.text = $"BAZĂ {distStr} {dir}   •   {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr){depthTag}   •   {tierStatus}";
+            string resourceUse = EconomyManager.RoutesToCapacitorPress(ring.ResourceType)
+                ? $"{EconomyManager.CrystalPerCapacitor} cristale / condensator"
+                : $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)";
+            _biomeSubText.text = $"BAZĂ {distStr} {dir}   •   {resourceUse}{depthTag}   •   {tierStatus}";
 
             if (_lastPlayerRingNumber > 0 && _lastPlayerRingNumber != ring.RingNumber && _toastBannerTimer <= 0f)
             {
                 string warn = tier < ring.RequiredPiercingTier
                     ? $"  •  <color=#FF6B6B>CERE PENETRARE T{ring.RequiredPiercingTier}</color>"
-                    : $"  •  {res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)";
+                    : $"  •  {resourceUse}";
                 ShowToast($"<color=#{hex}>INEL {ring.RingNumber}: {ring.BiomeNameRO.ToUpperInvariant()}</color>{warn}", 3.0f);
             }
             _lastPlayerRingNumber = ring.RingNumber;

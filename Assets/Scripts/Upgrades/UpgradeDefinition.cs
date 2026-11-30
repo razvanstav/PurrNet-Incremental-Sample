@@ -51,6 +51,7 @@ namespace ProgressiveSample
         public BigDouble GetCostBig(int level)
         {
             BigDouble raw = new BigDouble(costBase) * BigDouble.Pow(costMult, level);
+            raw *= PlayerUpgrades.CopperPriceMultiplier(upgradeType, level);
             return raw.Ceiling();
         }
 

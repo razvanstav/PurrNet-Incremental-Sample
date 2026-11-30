@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -16,6 +15,30 @@ namespace ProgressiveSample
         private float _popupCooldown;
 
         public int ActiveDroneCount => _drones.Count;
+        public static int ForestryDroneCount
+        {
+            get
+            {
+                var forest = ForestExpedition.Instance;
+                if (forest == null) return 0;
+                int assigned = forest.LoggingCampBuilt ? 2 : forest.CopperUnlocked ? 1 : 0;
+                return Mathf.Min(Mathf.Max(0, PlayerUpgrades.DroneCount), assigned);
+            }
+        }
+        public static bool HasForestryDrone => ForestryDroneCount > 0;
+        internal static bool UsesLoggingCamp(int droneIndex) => droneIndex >= 0 && droneIndex < ForestryDroneCount &&
+            ForestExpedition.Instance.LoggingCampBuilt;
+
+        internal double ReservedLoggingTimber(ForestExpeditionState state)
+        {
+            double total = 0;
+            for (int i = 0; i < _drones.Count; i++)
+                if (_drones[i] != null) total += _drones[i].LoggingCargo(state);
+            return total;
+        }
+
+        internal bool IsWaitingAtLoggingCamp(int index) =>
+            index < _drones.Count && _drones[index] != null && _drones[index].AtLoggingPickup;
 
         public void FillActivePositions(List<Vector3> target)
         {
@@ -33,6 +56,27 @@ namespace ProgressiveSample
             int reach = Mathf.Max(1, PlayerUpgrades.DroneRingReach);
             int piercing = Mathf.Max(1, PlayerUpgrades.PiercingTier);
             return Mathf.Clamp(Mathf.Min(reach, piercing), 1, BiomeRingCatalog.RingCount);
+        }
+
+        public static BiomeRingInfo GetWorkRing(int droneIndex)
+        {
+            var bestRing = BiomeRingCatalog.GetByIndex(0);
+            if (droneIndex >= 0 && droneIndex < ForestryDroneCount) return bestRing;
+
+            var economy = EconomyManager.Instance;
+            double bestScore = -1.0;
+            int reach = GetEffectiveMaxRing();
+            for (int i = 0; i < reach; i++)
+            {
+                var ring = BiomeRingCatalog.GetByIndex(i);
+                var resource = ResourceCatalog.Get(ring.ResourceType);
+                double market = economy != null ? economy.GetMarketMultiplier(ring.ResourceType) : 1.0;
+                double score = resource.BaseValueCr * ring.YieldMultiplier * market / HarvestDrone.EstimateTripSeconds(ring);
+                if (score <= bestScore) continue;
+                bestRing = ring;
+                bestScore = score;
+            }
+            return bestRing;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -114,27 +158,20 @@ namespace ProgressiveSample
         }
 
         /// <summary>
-        /// Estimates conservative passive units/sec delivered by the drone fleet for offline progress.
+        /// Estimates offline units per second by resource, using each drone's normal work assignment.
         /// </summary>
-        public static double EstimatePassiveUnitsPerSecond(out ResourceType primaryResource)
+        public static double[] EstimatePassiveRates()
         {
+            var rates = new double[ResourceCatalog.ResourceCount];
             int count = Mathf.Clamp(PlayerUpgrades.DroneCount, 0, 12);
-            int maxRing = GetEffectiveMaxRing();
-            var ring = BiomeRingCatalog.GetByIndex(maxRing - 1);
-            primaryResource = ring.ResourceType;
-
-            if (count <= 0) return 0.0;
-
-            float speedMult = Mathf.Max(1f, PlayerUpgrades.DroneSpeedMultiplier) * ResearchManager.DroneResearchMultiplier;
-            double hyperCruiseMult = 1.0 + ring.InnerRadius / 180.0;
-            double flightSpeed = 11.5 * speedMult * hyperCruiseMult;
-            double avgOneWayDist = Math.Max(22.0, ring.InnerRadius + 30.0);
-            double mineSec = Math.Clamp(2.5 / Math.Sqrt(speedMult), 0.65, 2.5);
-            double tripSec = (2.0 * avgOneWayDist / flightSpeed) + mineSec;
-            double yieldPerTrip = Math.Max(1.0, PlayerUpgrades.WoodPerTree * ring.YieldMultiplier * (0.65 + 0.35 * speedMult));
-
-            // 65% offline efficiency keeps active play rewarding while making drones great offline
-            return count * (yieldPerTrip / Math.Max(1.0, tripSec)) * 0.65;
+            int campHaulers = UsesLoggingCamp(0) ? ForestryDroneCount : 0;
+            rates[(int)ResourceType.Wood] = ForestLoggingCamp.WorkforceWoodRate;
+            for (int i = campHaulers; i < count; i++)
+            {
+                var ring = GetWorkRing(i);
+                rates[(int)ring.ResourceType] += 0.65 * HarvestDrone.CargoPerTrip(ring) / HarvestDrone.EstimateTripSeconds(ring);
+            }
+            return rates;
         }
     }
 }

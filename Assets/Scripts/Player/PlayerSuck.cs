@@ -89,6 +89,35 @@ namespace ProgressiveSample
             }
         }
 
+        public double GetCarriedUnits(ResourceType type)
+        {
+            double units = 0;
+            foreach (var stack in _capturedQueue)
+                if (stack.ResourceType == type) units += stack.StackAmount;
+            return units;
+        }
+
+        public ResourceType? FirstForgeCargo()
+        {
+            foreach (var stack in _capturedQueue)
+                if (EconomyManager.BypassesSilo(stack.ResourceType)) return stack.ResourceType;
+            return null;
+        }
+
+        internal double DrainCarriedUnits(ResourceType type)
+        {
+            double drained = 0;
+            int count = _capturedQueue.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var stack = _capturedQueue.Dequeue();
+                if (stack.ResourceType == type) drained += stack.StackAmount;
+                else _capturedQueue.Enqueue(stack);
+            }
+            if (drained > 0) onCapturedItemsChanged?.Invoke(currentCapacity);
+            return drained;
+        }
+
         public float EffectiveConeRange => Mathf.Max(_coneRange, PlayerUpgrades.VacuumRange);
         public float EffectivePullForce => _suckForce * Mathf.Max(1f, PlayerUpgrades.VacuumForceMultiplier);
 
@@ -426,7 +455,7 @@ namespace ProgressiveSample
                 var spiral = Quaternion.AngleAxis(state.SpiralAngle, baseDir) * perpendicular;
                 var spiralOffset = spiral * (1f - state.SuckProgress) * 0.5f;
 
-                var wobble = Mathf.Sin(Time.time * _wobbleFrequency + rb.GetInstanceID()) * _wobbleAmplitude;
+                var wobble = Mathf.Sin(Time.time * _wobbleFrequency + (rb.GetHashCode() & 0xFF)) * _wobbleAmplitude;
                 var wobbleOffset = perpendicular * wobble * (1f - state.SuckProgress);
 
                 var finalDir = (baseDir + spiralOffset + wobbleOffset).normalized;
@@ -503,7 +532,7 @@ namespace ProgressiveSample
             return TryTakeOneLoot(out var loot, out _) ? loot : null;
         }
 
-        public bool TryTakeOneLoot(out Loot loot, out CapturedStack item)
+        public bool TryTakeOneLoot(out Loot loot, out CapturedStack item, ResourceType? onlyType = null)
         {
             loot = null;
             if (_capturedQueue.Count == 0)
@@ -512,7 +541,25 @@ namespace ProgressiveSample
                 return false;
             }
 
-            item = _capturedQueue.Dequeue();
+            if (onlyType.HasValue)
+            {
+                // Remove the first matching stack while keeping the order of every other stack.
+                int queued = _capturedQueue.Count;
+                bool found = false;
+                item = default;
+                for (int i = 0; i < queued; i++)
+                {
+                    var stack = _capturedQueue.Dequeue();
+                    if (!found && stack.ResourceType == onlyType.Value)
+                    {
+                        item = stack;
+                        found = true;
+                    }
+                    else _capturedQueue.Enqueue(stack);
+                }
+                if (!found) return false;
+            }
+            else item = _capturedQueue.Dequeue();
 
             if (item.PrefabId >= 0 &&
                 NetworkManager.main != null &&

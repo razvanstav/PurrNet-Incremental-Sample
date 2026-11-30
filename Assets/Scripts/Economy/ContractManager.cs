@@ -46,7 +46,7 @@ namespace ProgressiveSample
             new("Taie 5 noduri cu Dash",          ContractGoalType.HarvestNodes,       5,       35,      1),
             new("Măcinare: 150 Cr",               ContractGoalType.EarnCreditsRun,     150,     75,      1),
             new("Taie 15 noduri",                 ContractGoalType.HarvestNodes,       15,      140,     1),
-            new("Cumpără 1 Dronă [B → 4]",        ContractGoalType.DeployDrones,       1,       220,     2),
+            new("Cumpără 1 Dronă [B → 4 → 1]",    ContractGoalType.DeployDrones,       1,       220,     2),
             new("Deblochează Inelul 2 (Cupru)",   ContractGoalType.UnlockPiercingTier, 2,       450,     2),
             new("Sparge 1 Meteorit de Aur",       ContractGoalType.SmashGoldenMeteors, 1,       800,     3),
             new("Strânge 5K Cr în run",           ContractGoalType.EarnCreditsRun,     5000,    1800,    3),

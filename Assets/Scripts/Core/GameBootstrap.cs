@@ -77,6 +77,12 @@ namespace ProgressiveSample
                 host.AddComponent<SaveManager>();
                 host.AddComponent<FloatingTextManager>();
                 host.AddComponent<ProceduralWorldRings>();
+                host.AddComponent<ForestExpedition>();
+                host.AddComponent<ForestLoggingCamp>();
+                host.AddComponent<CopperExpedition>();
+                host.AddComponent<GoldExpedition>();
+                host.AddComponent<CrystalExpedition>();
+                host.AddComponent<CoreExpedition>();
                 host.AddComponent<WorldEventManager>();
                 host.AddComponent<DroneFleetManager>();
                 host.AddComponent<FieldRelayManager>();
@@ -111,15 +117,12 @@ namespace ProgressiveSample
     }
 
     /// <summary>
-    /// Installs a dynamic runtime OS fallback TMP_FontAsset so static SDF fonts (like Scribble Show)
-    /// render Romanian diacritics (ă â î ș ț Ă Â Î Ș Ț) and Unicode UI icons (→ • ★) cleanly,
-    /// and removes the runtime reference on destroy so Editor font assets are never dirtied.
+    /// Supplies the Romanian letters and HUD symbols missing from the game's display font.
     /// </summary>
     public class RomanianFontFallbackInstaller : MonoBehaviour
     {
-        private TMP_FontAsset _dynamicFallback;
-        private readonly List<TMP_FontAsset> _patchedFonts = new();
-        private bool _addedToGlobalSettings;
+        private readonly List<TMP_FontAsset> _ownedFonts = new();
+        private List<TMP_FontAsset> _globalFallbacks;
 
         private void Awake()
         {
@@ -128,72 +131,45 @@ namespace ProgressiveSample
 
         private void OnDestroy()
         {
-            if (_dynamicFallback == null) return;
-
-            if (_addedToGlobalSettings && TMP_Settings.fallbackFontAssets != null)
-                TMP_Settings.fallbackFontAssets.Remove(_dynamicFallback);
-
-            for (int i = 0; i < _patchedFonts.Count; i++)
+            foreach (var font in _ownedFonts)
             {
-                var font = _patchedFonts[i];
-                if (font != null && font.fallbackFontAssetTable != null)
-                    font.fallbackFontAssetTable.Remove(_dynamicFallback);
+                _globalFallbacks.Remove(font);
+                Destroy(font);
             }
-            _patchedFonts.Clear();
-
-            Destroy(_dynamicFallback);
-            _dynamicFallback = null;
         }
 
         private void InstallFallback()
         {
             try
             {
-                string[] preferredOsFonts =
+                _globalFallbacks = TMP_Settings.fallbackFontAssets ??= new List<TMP_FontAsset>();
+                string missing = "ăâîșțĂÂÎȘȚ→•★✓⚡";
+                var installed = new HashSet<string>(Font.GetOSInstalledFontNames(), StringComparer.OrdinalIgnoreCase);
+                (string family, string style)[] candidates =
                 {
-                    "Arial",
-                    "Helvetica Neue",
-                    "Helvetica",
-                    "Segoe UI",
-                    "DejaVu Sans",
-                    "Liberation Sans"
+                    ("Arial", "Regular"), ("Segoe UI Symbol", "Regular"),
+                    ("DejaVu Sans", "Book"), ("Helvetica Neue", "Regular"),
+                    ("Apple Symbols", "Regular"), ("Noto Sans", "Regular"),
+                    ("Noto Sans Symbols 2", "Regular"), ("Liberation Sans", "Regular")
                 };
 
-                Font osFont = Font.CreateDynamicFontFromOSFont(preferredOsFonts, 64);
-                if (osFont == null)
+                foreach (var (family, style) in candidates)
                 {
-                    string[] installed = Font.GetOSInstalledFontNames();
-                    if (installed != null && installed.Length > 0)
-                        osFont = Font.CreateDynamicFontFromOSFont(installed[0], 64);
-                }
-
-                if (osFont == null)
-                    return;
-
-                _dynamicFallback = TMP_FontAsset.CreateFontAsset(osFont);
-                if (_dynamicFallback == null)
-                    return;
-
-                _dynamicFallback.name = "RuntimeRomanianFallback_SDF";
-                _dynamicFallback.hideFlags = HideFlags.DontSave;
-
-                if (TMP_Settings.fallbackFontAssets != null && !TMP_Settings.fallbackFontAssets.Contains(_dynamicFallback))
-                {
-                    TMP_Settings.fallbackFontAssets.Add(_dynamicFallback);
-                    _addedToGlobalSettings = true;
-                }
-
-                var loadedFonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
-                for (int i = 0; i < loadedFonts.Length; i++)
-                {
-                    var font = loadedFonts[i];
-                    if (font == null || font == _dynamicFallback) continue;
-                    font.fallbackFontAssetTable ??= new List<TMP_FontAsset>();
-                    if (!font.fallbackFontAssetTable.Contains(_dynamicFallback))
+                    if (!installed.Contains(family)) continue;
+                    var font = TMP_FontAsset.CreateFontAsset(family, style, 64);
+                    if (font == null) continue;
+                    font.name = family + " Runtime SDF";
+                    font.hideFlags = HideFlags.DontSave;
+                    font.TryAddCharacters(missing, out string remaining);
+                    if (remaining.Length == missing.Length)
                     {
-                        font.fallbackFontAssetTable.Add(_dynamicFallback);
-                        _patchedFonts.Add(font);
+                        Destroy(font);
+                        continue;
                     }
+                    _globalFallbacks.Add(font);
+                    _ownedFonts.Add(font);
+                    missing = remaining;
+                    if (missing.Length == 0) break;
                 }
             }
             catch (Exception ex)

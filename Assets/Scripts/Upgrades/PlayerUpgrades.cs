@@ -53,7 +53,7 @@ namespace ProgressiveSample
         }
 
         public UpgradeDefinition[] definitions => _definitions;
-        public bool gameWon => GetLevel(UpgradeType.WinGame) > 0;
+        public bool gameWon => CoreExpedition.Instance?.Won == true;
 
         public BigDouble currentCredits => EconomyManager.Instance != null
             ? EconomyManager.Instance.Credits
@@ -174,24 +174,18 @@ namespace ProgressiveSample
             _allDefinitions.Clear();
 
             // 1. Clone serialized definitions so we NEVER mutate ScriptableObject assets on disk!
-            UpgradeDefinition winDef = null;
             if (_definitions != null)
             {
                 for (int i = 0; i < _definitions.Length; i++)
                 {
                     var sourceDef = _definitions[i];
-                    if (sourceDef == null) continue;
+                    if (sourceDef == null || sourceDef.upgradeType == UpgradeType.WinGame) continue;
 
                     var def = Instantiate(sourceDef);
                     def.name = sourceDef.name + "_Runtime";
                     _runtimeOwnedDefs.Add(def);
 
                     LocalizeAndRebalanceBaseDef(def);
-                    if (def.upgradeType == UpgradeType.WinGame)
-                    {
-                        winDef = def;
-                        continue; // Place milestone capstone at the bottom of the list
-                    }
 
                     _allDefinitions.Add(def);
                 }
@@ -270,8 +264,6 @@ namespace ProgressiveSample
                 statBase: 0f, statMult: 1f, statPower: 1.0f,
                 costBase: 350f, costMult: 3.2f, maxLevel: 6, milestoneEvery10: false));
 
-            if (winDef != null)
-                _allDefinitions.Add(winDef);
         }
 
         private void AddIfMissing(UpgradeDefinition runtimeDef)
@@ -334,12 +326,6 @@ namespace ProgressiveSample
                     def.costBase = 24f;
                     def.costMult = 1.42f;
                     break;
-                case UpgradeType.WinGame:
-                    def.title = "Pragul Francizei: 1,000,000 Cr";
-                    def.costBase = 1000000f;
-                    def.maxLevel = 1;
-                    def.grantMilestoneEvery10 = false;
-                    break;
             }
         }
 
@@ -396,17 +382,98 @@ namespace ProgressiveSample
             return null;
         }
 
+        internal static BigDouble CopperPriceMultiplier(UpgradeType type, int level)
+        {
+            if (ForestExpedition.Instance == null || !ForestExpedition.Instance.CopperUnlocked) return BigDouble.One;
+            int threshold = type switch
+            {
+                UpgradeType.Damage or UpgradeType.WoodPerTree or UpgradeType.InventorySpace => WorkshopCap(type, 3),
+                UpgradeType.ShockwaveRadius => 3,
+                _ => int.MaxValue
+            };
+            if (threshold == int.MaxValue || level < threshold) return BigDouble.One;
+            return 3d * BigDouble.Pow(1.18, Mathf.Min(level - threshold, 10));
+        }
+
+        // Workshop tiers: expedition start, repaired drone, first root, second root.
+        private static int WorkshopCap(UpgradeType type, int tier) => type switch
+        {
+            UpgradeType.ShredderRpm => 2 + tier,
+            UpgradeType.ShredderBlades => tier == 3 && ForestExpedition.Instance != null &&
+                ForestExpedition.Instance.LoggingCampBuilt ? 2 : tier >= 2 ? 1 : 0,
+            UpgradeType.DroneCount => Mathf.Max(1, tier),
+            UpgradeType.DroneSpeed or UpgradeType.DroneRingReach => tier == 0 ? 0 : int.MaxValue,
+            UpgradeType.Damage => tier == 0 ? 3 : 2 + 2 * tier,
+            UpgradeType.WoodPerTree or UpgradeType.InventorySpace or UpgradeType.MoveSpeed => 2 + tier,
+            UpgradeType.ShredValue => Mathf.Max(2, 1 + tier),
+            UpgradeType.WinGame => 0,
+            _ => int.MaxValue
+        };
+
+        public string GetExpeditionLock(UpgradeType type) => GetExpeditionLock(type, GetLevel(type));
+
+        public string GetExpeditionLock(UpgradeType type, int level)
+        {
+            var expedition = ForestExpedition.Instance;
+            if (expedition == null) return null;
+            if (type == UpgradeType.DroneCount && level == 0 && !expedition.CanRepairDrone)
+            {
+                if (expedition.Stage != ForestStage.AtBase) return "Adu șasiul la bază";
+                return expedition.NeedsBiomass ? "Încarcă motorul" : "Vino la atelier";
+            }
+            if (type == UpgradeType.PiercingTier && !expedition.CopperUnlocked)
+                return "Doboară Colosul";
+            if (type == UpgradeType.PiercingTier && CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked)
+                return "Deschide Monolitul de Cupru";
+            if (type == UpgradeType.PiercingTier && GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked)
+                return "Deschide Obeliscul Aurifer";
+            if (type == UpgradeType.PiercingTier && CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked)
+                return "Învinge Hidra Prismatică";
+            if (!expedition.WorkshopLimited) return null;
+            int tier = expedition.Stage < ForestStage.Repaired ? 0 : 1 + expedition.SeveredRoots;
+            if (level < WorkshopCap(type, tier)) return null;
+            for (int next = tier + 1; next <= 3; next++)
+            {
+                if (level >= WorkshopCap(type, next)) continue;
+                return next switch
+                {
+                    1 => "Repară drona",
+                    2 => "Taie rădăcina 1",
+                    _ => "Taie rădăcina 2"
+                };
+            }
+            return "Doboară Colosul";
+        }
+
+        public bool IsDroneRepair(UpgradeType type) =>
+            type == UpgradeType.DroneCount && GetLevel(type) == 0 &&
+            ForestExpedition.Instance != null && ForestExpedition.Instance.Stage == ForestStage.AtBase;
+
+        public void UnlockCopper() => GrantPiercingLevel(1);
+        public void UnlockGold() => GrantPiercingLevel(2);
+        public void UnlockCrystal() => GrantPiercingLevel(3);
+        public void UnlockMeteorite() => GrantPiercingLevel(4);
+
+        private void GrantPiercingLevel(int level)
+        {
+            if (GetLevel(UpgradeType.PiercingTier) >= level) return;
+            _levels[UpgradeType.PiercingTier] = level;
+            RefreshCache();
+            onUpgradesChanged?.Invoke();
+        }
+
         public void TryPurchaseUpgrade(UpgradeType type, int count = 1)
         {
             var def = GetDefinition(type);
             if (def == null) return;
 
             int bought = 0;
-            int maxIterations = Mathf.Clamp(count, 1, 250);
+            bool repairing = IsDroneRepair(type);
+            int maxIterations = repairing ? 1 : Mathf.Clamp(count, 1, 250);
 
             for (int i = 0; i < maxIterations; i++)
             {
-                if (IsMaxed(def)) break;
+                if (IsMaxed(def) || GetExpeditionLock(type) != null) break;
 
                 int level = GetLevel(type);
                 BigDouble cost = def.GetCostBig(level);
@@ -420,18 +487,14 @@ namespace ProgressiveSample
                 _levels[type] = level + 1;
                 bought++;
 
-                if (type == UpgradeType.WinGame)
-                {
-                    if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
-                        shop.ShowWinPanel();
-                    break;
-                }
             }
 
             if (bought > 0)
             {
                 ProceduralAudioBank.PlayBuySuccess();
                 RefreshCache();
+                if (repairing)
+                    ForestExpedition.Instance.OnDronePurchased();
                 onUpgradesChanged?.Invoke();
             }
         }
@@ -465,7 +528,20 @@ namespace ProgressiveSample
 
         public void ResetAllLevels()
         {
+            var forest = ForestExpedition.Instance;
+            int keepDrones = forest != null && (forest.LoggingCampBuilt || forest.CopperUnlocked)
+                ? Mathf.Min(GetLevel(UpgradeType.DroneCount), forest.LoggingCampBuilt ? 2 : 1) : 0;
             _levels.Clear();
+            if (keepDrones > 0)
+                _levels[UpgradeType.DroneCount] = keepDrones;
+            if (CrystalExpedition.Instance != null && CrystalExpedition.Instance.MeteoriteUnlocked)
+                _levels[UpgradeType.PiercingTier] = 4;
+            else if (GoldExpedition.Instance != null && GoldExpedition.Instance.CrystalUnlocked)
+                _levels[UpgradeType.PiercingTier] = 3;
+            else if (CopperExpedition.Instance != null && CopperExpedition.Instance.GoldUnlocked)
+                _levels[UpgradeType.PiercingTier] = 2;
+            else if (ForestExpedition.Instance != null && ForestExpedition.Instance.CopperUnlocked)
+                _levels[UpgradeType.PiercingTier] = 1;
             RefreshCache();
             onUpgradesChanged?.Invoke();
         }

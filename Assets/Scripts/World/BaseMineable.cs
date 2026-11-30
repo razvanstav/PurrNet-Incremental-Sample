@@ -68,8 +68,6 @@ namespace ProgressiveSample
 
             if (_renderers == null || _renderers.Length == 0)
                 _renderers = GetComponentsInChildren<Renderer>();
-
-            CacheMaterials();
         }
 
         protected override void OnSpawned()
@@ -133,17 +131,12 @@ namespace ProgressiveSample
                 _health.value = _maxHealth;
 
             _renderers = GetComponentsInChildren<Renderer>();
-            CacheMaterials(forceRebuild: true);
+            _materialsCached = false;
         }
 
-        private void CacheMaterials(bool forceRebuild = false)
+        private void CacheMaterials()
         {
-            if (_materialsCached && !forceRebuild) return;
-            if (forceRebuild)
-                DestroyCachedMaterials();
-
-            _materials.Clear();
-            _originalColors.Clear();
+            if (_materialsCached) return;
             _materialsCached = true;
 
             if (_renderers == null) return;
@@ -153,6 +146,7 @@ namespace ProgressiveSample
                 if (renderer == null) continue;
                 foreach (var mat in renderer.materials)
                 {
+                    if (mat == null || _materials.Contains(mat)) continue;
                     _materials.Add(mat);
                     _originalColors.Add(mat.HasProperty(EmissionColor) ? mat.GetColor(EmissionColor) : Color.black);
                 }
@@ -198,12 +192,46 @@ namespace ProgressiveSample
         {
             if (WorldEventManager.Instance != null)
                 WorldEventManager.Instance.RegisterDashHit();
-            ApplyDamage(dash.damage);
+            ApplyDamage(dash.damage, dash);
         }
 
-        public void ApplyDamage(int rawDamage)
+        public void ApplyDamage(int rawDamage) => ApplyDamage(rawDamage, null);
+
+        public void ApplyDamage(int rawDamage, PlayerDash source)
         {
             if (_isDead) return;
+            if (_resourceType == ResourceType.CoreMatter && CoreExpedition.Instance != null &&
+                (!CoreExpedition.Instance.Open || PlayerUpgrades.PiercingTier < 6))
+            {
+                FloatingTextManager.Spawn(transform.position + Vector3.up,
+                    "Miezul cere Penetrare VI", new Color(.8f, .6f, 1f));
+                return;
+            }
+            if (_resourceType == ResourceType.Meteorite &&
+                CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked)
+            {
+                FloatingTextManager.Spawn(transform.position + Vector3.up, "Doboară Hidra Prismatică pentru meteorit", Color.cyan);
+                return;
+            }
+            if (_resourceType == ResourceType.Gold && CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked)
+            {
+                FloatingTextManager.Spawn(transform.position + Vector3.up * 1.4f,
+                    "Deschide Monolitul de Cupru ca să extragi aur", new Color(1f, 0.79f, 0.30f));
+                return;
+            }
+            if (_resourceType == ResourceType.Crystal && GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked)
+            {
+                FloatingTextManager.Spawn(transform.position + Vector3.up, "Deschide Obeliscul Aurifer pentru cristal", Color.cyan);
+                return;
+            }
+            // Copper deposits can appear on the forest side of the blended biome boundary.
+            if (_resourceType == ResourceType.Copper && ForestExpedition.Instance != null &&
+                !ForestExpedition.Instance.CopperUnlocked)
+            {
+                FloatingTextManager.Spawn(transform.position + Vector3.up * 1.4f,
+                    "Doboară Colosul ca să extragi cupru", new Color(0.95f, 0.72f, 0.38f));
+                return;
+            }
 
             if (_resourceType == ResourceType.Wood && InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_hitSounds, transform.position);
@@ -266,7 +294,11 @@ namespace ProgressiveSample
             }
 
             if (_localHealth <= 0)
+            {
+                if (_resourceType == ResourceType.Wood && _bonusMeteorJcReward == 0 && source != null)
+                    ForestExpedition.Instance?.CollectResin(source, transform.position, transform.localScale.x >= 1.75f);
                 Die();
+            }
         }
 
         [ContextMenu("Instant die"), PurrButton]
@@ -323,7 +355,36 @@ namespace ProgressiveSample
             if (template == null) return;
 
             double comboMult = WorldEventManager.Instance != null ? WorldEventManager.Instance.ComboYieldMultiplier : 1.0;
-            double totalYield = Math.Max(1.0, Math.Round(PlayerUpgrades.WoodPerTree * _yieldMultiplier * comboMult));
+            double harvest = PlayerUpgrades.WoodPerTree * _yieldMultiplier * comboMult;
+            double totalYield = Math.Max(1.0, Math.Round(harvest));
+            if (EconomyManager.RoutesToCapacitorPress(_resourceType))
+            {
+                totalYield = Math.Max(EconomyManager.CrystalPerCapacitor, Math.Round(harvest / 52));
+                if (totalYield <= EconomyManager.CrystalPerCapacitor)
+                {
+                    SpawnSingleLoot(template, totalYield, 0);
+                    return;
+                }
+            }
+            if (_resourceType == ResourceType.Gold && EconomyManager.RoutesToGoldMint(_resourceType))
+            {
+                totalYield = Math.Max(2, Math.Round(harvest / 30));
+                if (totalYield <= EconomyManager.GoldPerIngot)
+                {
+                    SpawnSingleLoot(template, totalYield, 0);
+                    return;
+                }
+            }
+            if (_resourceType == ResourceType.Copper)
+            {
+                // A vein yields a few ore chunks. Even a six-slot starter bag can carry the relay's first shipment.
+                totalYield = Math.Max(4.0, Math.Round(harvest / 18.0));
+                if (totalYield <= AlloyRefineryController.CopperPerCoil)
+                {
+                    SpawnSingleLoot(template, totalYield, 0);
+                    return;
+                }
+            }
             var tiers = ResourceCatalog.CompressionTierMultipliers;
 
             // Find the lowest base tier that keeps physical spawned objects <= 12 per node
@@ -411,6 +472,7 @@ namespace ProgressiveSample
 
         private void FlashMaterials()
         {
+            CacheMaterials();
             for (int i = 0; i < _materials.Count; i++)
             {
                 var mat = _materials[i];

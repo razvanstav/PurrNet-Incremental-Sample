@@ -4,6 +4,29 @@ using UnityEngine;
 
 namespace ProgressiveSample
 {
+    [Serializable]
+    public sealed class GoldIndustryState
+    {
+        public double ore;
+        public int ingots;
+        public double mintSeconds;
+        public bool extractorBuilt;
+        public double extractorOre;
+        public long extractorLifetimeCoils;
+    }
+
+    [Serializable]
+    public sealed class CrystalIndustryState
+    {
+        public double ore;
+        public int capacitors;
+        public double pressSeconds;
+        public bool goldDrillBuilt;
+        public double goldDrillSeconds;
+        public long drillLifetimeIngots;
+        public double towerSeconds;
+    }
+
     /// <summary>
     /// Central solo economy state: Credits (Cr), Research Tokens (JC), Prestige currencies (AC, FM),
     /// Raw Silo buffer per resource, Market multipliers, and live Cr/sec rolling rate.
@@ -43,6 +66,279 @@ namespace ProgressiveSample
         public BigDouble CoreShards => _coreShards;
         public BigDouble TotalItemsShredded => _totalItemsShredded;
         public BigDouble CreditsPerSecond => _cachedCreditsPerSec;
+        public double CopperOre { get; private set; }
+        public int CopperCoils { get; private set; }
+        public int CopperForgeTier { get; private set; }
+        public int NextCopperForgeCost => CopperForgeTier switch { 0 => 40, 1 => 160, _ => 0 };
+        public const int GoldPerIngot = 6;
+        public const int ExtractorIngotCost = 1;
+        public const double IngotSeconds = 3.0;
+        public const double ExtractorCopperPerSecond = 1.0;
+        private GoldIndustryState _gold = new();
+        public double GoldOre => _gold.ore;
+        public int GoldIngots => _gold.ingots;
+        public bool CopperExtractorBuilt => _gold.extractorBuilt;
+        public long CopperExtractorLifetimeCoils => _gold.extractorLifetimeCoils;
+        public int GoldMintPresses => GoldExpedition.Instance != null && GoldExpedition.Instance.InstalledConductors > 0 ? 2 : 1;
+        public const int CrystalPerCapacitor = 5;
+        public const double CapacitorSeconds = 3;
+        public const double FocusedCapacitorSeconds = 1.8;
+        public double CapacitorCycleSeconds => CrystalExpedition.Instance != null && CrystalExpedition.Instance.InstalledTowers >= 2
+            ? FocusedCapacitorSeconds : CapacitorSeconds;
+        public const double GoldDrillSecondsPerIngot = 8;
+        public const double TowerPulseSeconds = 8;
+        public const int CrystalPerTowerPulse = 2;
+        private CrystalIndustryState _crystal = new();
+        public double CrystalOre => _crystal.ore;
+        public int PhotonicCapacitors => _crystal.capacitors;
+        public bool GoldDrillBuilt => _crystal.goldDrillBuilt;
+        public long GoldDrillLifetimeIngots => _crystal.drillLifetimeIngots;
+
+        public static bool RoutesToGoldMint(ResourceType type) =>
+            type == ResourceType.Gold && CopperExpedition.Instance != null && CopperExpedition.Instance.GoldUnlocked &&
+            GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked;
+
+        public static bool RoutesToCapacitorPress(ResourceType type) =>
+            type == ResourceType.Crystal && GoldExpedition.Instance != null && GoldExpedition.Instance.CrystalUnlocked &&
+            CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked;
+
+        public static bool BypassesSilo(ResourceType type) =>
+            RoutesToCopperForge(type) || RoutesToGoldMint(type) || RoutesToCapacitorPress(type) ||
+            (type == ResourceType.CoreMatter && CoreExpedition.Instance?.AcceptsMatter == true);
+
+        internal bool TrySpendResonatorParts(int coils, int ingots, int capacitors)
+        {
+            if (CopperCoils < coils || GoldIngots < ingots || PhotonicCapacitors < capacitors) return false;
+            CopperCoils -= coils;
+            _gold.ingots -= ingots;
+            _crystal.capacitors -= capacitors;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        public static bool RoutesToCopperForge(ResourceType type) =>
+            type == ResourceType.Copper && ForestExpedition.Instance != null && ForestExpedition.Instance.CopperUnlocked &&
+            (CopperExpedition.Instance == null || !CopperExpedition.Instance.GoldUnlocked ||
+             (Instance != null && Instance.CopperCoils < FieldRelayManager.QuarryRelayCost &&
+              (FieldRelayManager.Instance == null || !FieldRelayManager.Instance.QuarryRelayBuilt)));
+
+        private void ReturnSurplusCopperToSilo()
+        {
+            if (CopperOre <= 0 || CopperExpedition.Instance == null || !CopperExpedition.Instance.GoldUnlocked ||
+                RoutesToCopperForge(ResourceType.Copper)) return;
+            double transfer = Math.Min(CopperOre, MaxSiloCapacity - TotalSiloStored);
+            if (transfer <= 0) return;
+            CopperOre -= transfer;
+            _siloAmounts[(int)ResourceType.Copper] += transfer;
+            OnSiloChanged?.Invoke();
+        }
+
+        public void RestoreCopper(double ore, int coils, int forgeTier = 0)
+        {
+            CopperOre = double.IsFinite(ore) ? Math.Max(0.0, ore) : 0.0;
+            CopperCoils = Math.Max(0, coils);
+            CopperForgeTier = Mathf.Clamp(forgeTier, 0, 2);
+            if (RoutesToCopperForge(ResourceType.Copper))
+            {
+                CopperOre += GetSiloAmount(ResourceType.Copper);
+                _siloAmounts[(int)ResourceType.Copper] = 0.0;
+            }
+            OnSiloChanged?.Invoke();
+        }
+
+        internal int ForgeCopperCoils(int maxCount)
+        {
+            int capacity = Math.Min(maxCount, int.MaxValue - CopperCoils);
+            if (CopperExpedition.Instance != null && CopperExpedition.Instance.GoldUnlocked)
+                capacity = Math.Min(capacity, FieldRelayManager.QuarryRelayCost - CopperCoils);
+            int count = (int)Math.Min(capacity, Math.Floor(CopperOre / AlloyRefineryController.CopperPerCoil));
+            if (count <= 0) return 0;
+            CopperOre -= count * (double)AlloyRefineryController.CopperPerCoil;
+            CopperCoils += count;
+            OnSiloChanged?.Invoke();
+            return count;
+        }
+
+        public bool TrySpendCopperCoils(int amount)
+        {
+            if (amount <= 0 || CopperCoils < amount) return false;
+            CopperCoils -= amount;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        internal bool TryUpgradeCopperForge()
+        {
+            int cost = NextCopperForgeCost;
+            if (cost <= 0 || CopperCoils < cost) return false;
+            CopperForgeTier++;
+            return TrySpendCopperCoils(cost);
+        }
+
+        public bool TryBuildCopperExtractor()
+        {
+            if (!RoutesToGoldMint(ResourceType.Gold) || _gold.extractorBuilt || _gold.ingots < ExtractorIngotCost)
+                return false;
+            _gold.ingots -= ExtractorIngotCost;
+            _gold.extractorBuilt = true;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        public bool TrySpendGoldMaterials(int ingots, int coils)
+        {
+            if (ingots < 0 || coils < 0 || (ingots == 0 && coils == 0) || _gold.ingots < ingots || CopperCoils < coils)
+                return false;
+            _gold.ingots -= ingots;
+            CopperCoils -= coils;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        internal GoldIndustryState CaptureGoldIndustry() => _gold;
+
+        internal CrystalIndustryState CaptureCrystalIndustry() => _crystal;
+
+        internal void RestoreCrystalIndustry(CrystalIndustryState state)
+        {
+            _crystal = state ?? new CrystalIndustryState();
+            _crystal.ore = double.IsFinite(_crystal.ore) ? Math.Max(0, _crystal.ore) : 0;
+            _crystal.capacitors = Math.Max(0, _crystal.capacitors);
+            _crystal.drillLifetimeIngots = Math.Max(0, _crystal.drillLifetimeIngots);
+            _crystal.pressSeconds = RestoreCycle(_crystal.pressSeconds, CapacitorSeconds);
+            _crystal.goldDrillSeconds = _crystal.goldDrillBuilt ? RestoreCycle(_crystal.goldDrillSeconds, GoldDrillSecondsPerIngot) : 0;
+            _crystal.towerSeconds = RestoreCycle(_crystal.towerSeconds, TowerPulseSeconds);
+            if (RoutesToCapacitorPress(ResourceType.Crystal))
+            {
+                _crystal.ore += GetSiloAmount(ResourceType.Crystal);
+                _siloAmounts[(int)ResourceType.Crystal] = 0;
+            }
+            OnSiloChanged?.Invoke();
+        }
+
+        private static double RestoreCycle(double elapsed, double cycle) =>
+            double.IsFinite(elapsed) && elapsed >= 0 && elapsed < cycle ? elapsed : 0;
+
+        internal bool TryBuildGoldDrill()
+        {
+            if (GoldDrillBuilt || !RoutesToCapacitorPress(ResourceType.Crystal) || PhotonicCapacitors < 1) return false;
+            _crystal.capacitors--;
+            _crystal.goldDrillBuilt = true;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        public bool TrySpendCrystalMaterials(int capacitors, int ingots)
+        {
+            if (capacitors < 0 || ingots < 0 || (capacitors == 0 && ingots == 0) ||
+                PhotonicCapacitors < capacitors || GoldIngots < ingots) return false;
+            _crystal.capacitors -= capacitors;
+            _gold.ingots -= ingots;
+            OnSiloChanged?.Invoke();
+            return true;
+        }
+
+        private int PressCrystal(double seconds)
+        {
+            int available = (int)Math.Min(int.MaxValue - PhotonicCapacitors, Math.Floor(CrystalOre / CrystalPerCapacitor));
+            if (available == 0) return 0;
+            // Save work in base-press seconds so installing the lens preserves a partly formed capacitor.
+            _crystal.pressSeconds += seconds * (CapacitorSeconds / CapacitorCycleSeconds);
+            int made = (int)Math.Min(available, Math.Floor(_crystal.pressSeconds / CapacitorSeconds));
+            _crystal.capacitors += made;
+            _crystal.ore -= (double)made * CrystalPerCapacitor;
+            _crystal.pressSeconds = made == available ? 0 : _crystal.pressSeconds - made * CapacitorSeconds;
+            return made;
+        }
+
+        internal void AdvanceCrystalIndustry(double seconds)
+        {
+            if (!(seconds > 0) || !double.IsFinite(seconds)) return;
+            int ingots = 0;
+            if (GoldDrillBuilt && GoldIngots < int.MaxValue)
+            {
+                _crystal.goldDrillSeconds += seconds;
+                ingots = (int)Math.Min(int.MaxValue - GoldIngots, Math.Floor(_crystal.goldDrillSeconds / GoldDrillSecondsPerIngot));
+                _gold.ingots += ingots;
+                _crystal.goldDrillSeconds = GoldIngots == int.MaxValue ? 0 : _crystal.goldDrillSeconds - ingots * GoldDrillSecondsPerIngot;
+                _crystal.drillLifetimeIngots += Math.Min((long)ingots, long.MaxValue - _crystal.drillLifetimeIngots);
+            }
+
+            int towers = GoldDrillBuilt && CrystalExpedition.Instance != null ? CrystalExpedition.Instance.InstalledTowers : 0;
+            int made = 0;
+            bool received = false;
+            // Handle deliveries in time order; an offline press cannot process a pulse before it arrives.
+            if (towers > 0)
+            {
+                double toPulse = TowerPulseSeconds - _crystal.towerSeconds;
+                while (seconds >= toPulse)
+                {
+                    made += PressCrystal(toPulse);
+                    seconds -= toPulse;
+                    _crystal.ore += towers * CrystalPerTowerPulse;
+                    received = true;
+                    _crystal.towerSeconds = 0;
+                    toPulse = TowerPulseSeconds;
+                }
+                _crystal.towerSeconds += seconds;
+            }
+            made += PressCrystal(seconds);
+            if (made > 0 || ingots > 0 || received)
+            {
+                AlloyRefineryController.Instance?.RecordWorkshopAlloys((long)made + ingots);
+                OnSiloChanged?.Invoke();
+            }
+        }
+
+        internal void RestoreGoldIndustry(GoldIndustryState state)
+        {
+            _gold = state ?? new GoldIndustryState();
+            _gold.ore = double.IsFinite(_gold.ore) ? Math.Max(0, _gold.ore) : 0;
+            _gold.ingots = Math.Max(0, _gold.ingots);
+            _gold.mintSeconds = double.IsFinite(_gold.mintSeconds) ? Math.Clamp(_gold.mintSeconds, 0, IngotSeconds) : 0;
+            _gold.extractorLifetimeCoils = Math.Max(0, _gold.extractorLifetimeCoils);
+            _gold.extractorOre = _gold.extractorBuilt && double.IsFinite(_gold.extractorOre) ?
+                Math.Clamp(_gold.extractorOre, 0, AlloyRefineryController.CopperPerCoil) : 0;
+            if (RoutesToGoldMint(ResourceType.Gold))
+            {
+                _gold.ore += GetSiloAmount(ResourceType.Gold);
+                _siloAmounts[(int)ResourceType.Gold] = 0;
+            }
+            OnSiloChanged?.Invoke();
+        }
+
+        internal void AdvanceGoldIndustry(double seconds)
+        {
+            if (!(seconds > 0) || !double.IsFinite(seconds)) return;
+            int ingots = 0;
+            int coils = 0;
+            if (RoutesToGoldMint(ResourceType.Gold) && _gold.ore >= GoldPerIngot && _gold.ingots < int.MaxValue)
+            {
+                // Progress is stored in single-press work seconds, including across installation and reload.
+                _gold.mintSeconds += seconds * GoldMintPresses;
+                int available = (int)Math.Min(int.MaxValue - _gold.ingots, Math.Floor(_gold.ore / GoldPerIngot));
+                ingots = (int)Math.Min(available, Math.Floor(_gold.mintSeconds / IngotSeconds));
+                _gold.ingots += ingots;
+                _gold.ore -= (double)ingots * GoldPerIngot;
+                _gold.mintSeconds = ingots == available ? 0 : _gold.mintSeconds - ingots * IngotSeconds;
+            }
+
+            if (_gold.extractorBuilt && CopperCoils < int.MaxValue)
+            {
+                const int perCoil = AlloyRefineryController.CopperPerCoil;
+                _gold.extractorOre += seconds * ExtractorCopperPerSecond;
+                coils = (int)Math.Min(int.MaxValue - CopperCoils, Math.Floor(_gold.extractorOre / perCoil));
+                CopperCoils += coils;
+                _gold.extractorOre = CopperCoils == int.MaxValue ? 0 : _gold.extractorOre - (double)coils * perCoil;
+                _gold.extractorLifetimeCoils += Math.Min((long)coils, long.MaxValue - _gold.extractorLifetimeCoils);
+            }
+
+            if (ingots > 0 || coils > 0)
+            {
+                AlloyRefineryController.Instance?.RecordWorkshopAlloys((long)ingots + coils);
+                OnSiloChanged?.Invoke();
+            }
+        }
 
         public double TotalSiloStored
         {
@@ -108,6 +404,17 @@ namespace ProgressiveSample
 
         private void Update()
         {
+            ReturnSurplusCopperToSilo();
+            if (_gold.ore > 0 && GoldExpedition.Instance != null && GoldExpedition.Instance.CrystalUnlocked &&
+                TotalSiloStored < MaxSiloCapacity)
+            {
+                double transfer = Math.Min(_gold.ore, MaxSiloCapacity - TotalSiloStored);
+                _gold.ore -= transfer;
+                _siloAmounts[(int)ResourceType.Gold] += transfer;
+                OnSiloChanged?.Invoke();
+            }
+            AdvanceGoldIndustry(Time.deltaTime);
+            AdvanceCrystalIndustry(Time.deltaTime);
             _rateRefreshTimer -= Time.unscaledDeltaTime;
             if (_rateRefreshTimer <= 0f)
             {
@@ -150,6 +457,34 @@ namespace ProgressiveSample
         public double DepositToSilo(ResourceType type, double amount, bool allowSingleStackOverflow = false)
         {
             if (amount <= 0.0 || double.IsNaN(amount) || double.IsInfinity(amount)) return 0.0;
+
+            if (type == ResourceType.CoreMatter && CoreExpedition.Instance?.AcceptsMatter == true)
+            {
+                CoreExpedition.Instance.ReceiveMatter(amount);
+                OnSiloChanged?.Invoke();
+                return amount;
+            }
+
+            if (RoutesToCopperForge(type))
+            {
+                CopperOre += amount;
+                OnSiloChanged?.Invoke();
+                return amount;
+            }
+
+            if (RoutesToGoldMint(type))
+            {
+                _gold.ore += amount;
+                OnSiloChanged?.Invoke();
+                return amount;
+            }
+
+            if (RoutesToCapacitorPress(type))
+            {
+                _crystal.ore += amount;
+                OnSiloChanged?.Invoke();
+                return amount;
+            }
 
             double accepted;
             if (allowSingleStackOverflow)
@@ -253,6 +588,7 @@ namespace ProgressiveSample
             out BigDouble totalEarned)
         {
             totalEarned = BigDouble.Zero;
+            ReturnSurplusCopperToSilo();
             if (maxUnits <= 0.0 || TotalSiloStored <= 0.0001)
                 return 0.0;
 

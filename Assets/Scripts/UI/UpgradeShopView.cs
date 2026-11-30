@@ -25,6 +25,7 @@ namespace ProgressiveSample
         private PlayerUpgrades _upgrades;
         private bool _initialized;
         private int _openedFrame = -1;
+        private string _dronePurchaseLock;
 
         // Tactical CS-style Buy Menu runtime hierarchy
         private GameObject _tacticalRoot;
@@ -95,8 +96,7 @@ namespace ProgressiveSample
                 {
                     (UpgradeType.VacuumRange, "RAZĂ VORTEX"),
                     (UpgradeType.VacuumForce, "TRACȚIUNE"),
-                    (UpgradeType.ShockwaveRadius, "UNDĂ ȘOC DASH"),
-                    (UpgradeType.WinGame, "CONTRACT 1M")
+                    (UpgradeType.ShockwaveRadius, "UNDĂ ȘOC DASH")
                 }
             },
             new()
@@ -189,6 +189,10 @@ namespace ProgressiveSample
         {
             if (!IsOpen) return;
 
+            if (_upgrades != null && _dronePurchaseLock != _upgrades.GetExpeditionLock(UpgradeType.DroneCount))
+                Refresh();
+
+            if (CoreVictoryUI.BlocksGameInput) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -309,21 +313,6 @@ namespace ProgressiveSample
         {
             if (_winPanel)
                 _winPanel.SetActive(false);
-        }
-
-        public void ShowWinPanel()
-        {
-            if (_winPanel)
-            {
-                _winPanel.SetActive(true);
-                _winPanel.transform.SetAsLastSibling();
-                var winTexts = _winPanel.GetComponentsInChildren<TMP_Text>(true);
-                foreach (var t in winTexts)
-                {
-                    if (t.text.Contains("Win") || t.text.Contains("Victory"))
-                        t.text = "CONTRACT ATINS: 1,000,000 Cr!";
-                }
-            }
         }
 
         public void CycleBuyMultiplier()
@@ -509,10 +498,6 @@ namespace ProgressiveSample
                     var item = spec.Items[i];
                     float yPos = topStart - i * (cardHeight + cardGap);
 
-                    // Push WinGame capstone slightly lower in Col 2 for crisp visual separation
-                    if (item.Type == UpgradeType.WinGame)
-                        yPos = topStart - 4 * (cardHeight + cardGap);
-
                     var cardGo = CreateBox(colGo.transform, $"Card_{item.Type}",
                         new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
                         new Vector2(0f, yPos), new Vector2(-16f, cardHeight),
@@ -604,8 +589,7 @@ namespace ProgressiveSample
         {
             if (!IsOpen || _upgrades == null) return;
 
-            if (_upgrades.gameWon && _winPanel && !_winPanel.activeSelf)
-                ShowWinPanel();
+            _dronePurchaseLock = _upgrades.GetExpeditionLock(UpgradeType.DroneCount);
 
             BigDouble credits = _upgrades.currentCredits;
             var econ = EconomyManager.Instance;
@@ -660,29 +644,19 @@ namespace ProgressiveSample
 
             int level = _upgrades.GetLevel(card.Type);
             bool maxed = _upgrades.IsMaxed(def);
+            bool repairing = _upgrades.IsDroneRepair(card.Type);
 
             card.LevelText.text = def.maxLevel > 0 ? $"LV {level}/{def.maxLevel}" : $"LV {level}";
-
-            if (card.Type == UpgradeType.WinGame)
+            card.TitleText.text = repairing ? "REPARĂ DRONA" : card.ShortTitle;
+            string locked = _upgrades.GetExpeditionLock(card.Type);
+            if (locked != null)
             {
-                if (level > 0)
-                {
-                    card.StatText.text = "COMPLET";
-                    card.PriceText.text = "OK";
-                    card.PriceBg.color = new Color(0.75f, 0.56f, 0.12f, 1f);
-                    card.BgImage.color = new Color(0.14f, 0.17f, 0.13f, 0.92f);
-                    card.Button.interactable = false;
-                }
-                else
-                {
-                    BigDouble winCost = def.GetCostBig(0);
-                    bool canAfford = credits >= winCost;
-                    card.StatText.text = "PRAG 1M Cr";
-                    card.PriceText.text = $"{winCost.Format()} Cr";
-                    card.PriceBg.color = canAfford ? new Color(0.85f, 0.60f, 0.10f, 1f) : new Color(0.22f, 0.26f, 0.34f, 1f);
-                    card.BgImage.color = canAfford ? new Color(0.19f, 0.17f, 0.11f, 0.98f) : new Color(0.11f, 0.13f, 0.17f, 0.75f);
-                    card.Button.interactable = canAfford;
-                }
+                card.StatText.text = locked;
+                card.PriceText.text = "BLOCAT";
+                card.PriceText.color = new Color(0.95f, 0.84f, 0.66f);
+                card.PriceBg.color = new Color(0.27f, 0.22f, 0.17f);
+                card.BgImage.color = new Color(0.11f, 0.13f, 0.17f, 0.92f);
+                card.Button.interactable = false;
                 return;
             }
 
@@ -697,7 +671,7 @@ namespace ProgressiveSample
                 return;
             }
 
-            int targetCount = CurrentBuyMultiplier;
+            int targetCount = repairing ? 1 : CurrentBuyMultiplier;
             int maxLvl = def.maxLevel > 0 ? def.maxLevel : level + targetCount;
             int maxDesired = Mathf.Min(targetCount, Mathf.Max(1, maxLvl - level));
 
@@ -710,6 +684,7 @@ namespace ProgressiveSample
                 BigDouble running = previewCost;
                 for (int step = 1; step < maxDesired; step++)
                 {
+                    if (_upgrades.GetExpeditionLock(card.Type, level + step) != null) break;
                     BigDouble nextStepCost = def.GetCostBig(level + step);
                     if (credits < running + nextStepCost)
                         break;
@@ -723,7 +698,8 @@ namespace ProgressiveSample
             string plusTag = previewLevels > 1 ? $" <color=#38BDF8>+{previewLevels}</color>" : "";
             string starTag = (def.grantMilestoneEvery10 && ((level / 10) < ((level + previewLevels) / 10))) ? " <color=#FBBF24>★</color>" : "";
 
-            card.StatText.text = $"{FormatCompactStat(card.Type, current)} → {FormatCompactStat(card.Type, nextVal)}{plusTag}{starTag}";
+            card.StatText.text = repairing ? "Șasiu recuperat" :
+                $"{FormatCompactStat(card.Type, current)} → {FormatCompactStat(card.Type, nextVal)}{plusTag}{starTag}";
             card.PriceText.text = $"{previewCost.Format()} Cr";
             card.PriceBg.color = affordable ? new Color(0.10f, 0.52f, 0.28f, 1f) : new Color(0.20f, 0.24f, 0.31f, 1f);
             card.PriceText.color = affordable ? Color.white : new Color(0.62f, 0.68f, 0.76f, 1f);

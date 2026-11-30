@@ -39,22 +39,14 @@ namespace ProgressiveSample
                 ? $" <size=75%><color=#94A3B8>[Niv. {level}/{_definition.maxLevel}]</color></size>"
                 : $" <size=75%><color=#94A3B8>[Niv. {level}]</color></size>";
 
-            _titleText.text = _definition.title + lvlBadge;
-
-            if (_definition.upgradeType == UpgradeType.WinGame)
+            bool repairing = _upgrades.IsDroneRepair(_definition.upgradeType);
+            _titleText.text = (repairing ? "Repară drona" : _definition.title) + lvlBadge;
+            string locked = _upgrades.GetExpeditionLock(_definition.upgradeType);
+            if (locked != null)
             {
-                if (level > 0)
-                {
-                    _statText.text = "Franciză deblocată!";
-                    _costText.text = "COMPLET";
-                    _buyButton.interactable = false;
-                    return;
-                }
-
-                _statText.text = "Atinge primul Milion măcinat!";
-                BigDouble winCost = _definition.GetCostBig(0);
-                _costText.text = $"{winCost.Format()} Cr";
-                _buyButton.interactable = currentCredits >= winCost;
+                _statText.text = locked;
+                _costText.text = "BLOCAT";
+                _buyButton.interactable = false;
                 return;
             }
 
@@ -67,7 +59,7 @@ namespace ProgressiveSample
                 return;
             }
 
-            int targetCount = UpgradeShopView.CurrentBuyMultiplier;
+            int targetCount = repairing ? 1 : UpgradeShopView.CurrentBuyMultiplier;
             int maxLvl = _definition.maxLevel > 0 ? _definition.maxLevel : level + targetCount;
             int remainingCap = Mathf.Max(1, maxLvl - level);
             int maxDesired = Mathf.Min(targetCount, remainingCap);
@@ -81,6 +73,7 @@ namespace ProgressiveSample
                 BigDouble runningCost = previewTotalCost;
                 for (int step = 1; step < maxDesired; step++)
                 {
+                    if (_upgrades.GetExpeditionLock(_definition.upgradeType, level + step) != null) break;
                     BigDouble stepCost = _definition.GetCostBig(level + step);
                     if (currentCredits < runningCost + stepCost)
                         break;

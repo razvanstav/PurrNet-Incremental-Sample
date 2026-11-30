@@ -118,7 +118,7 @@ namespace ProgressiveSample
             if (_follow == null)
                 return;
 
-            bool menuOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
+            bool menuOpen = CoreVictoryUI.BlocksGameInput || (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
                             (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
                             (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
 

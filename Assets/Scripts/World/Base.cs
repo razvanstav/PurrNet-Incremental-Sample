@@ -163,24 +163,40 @@ namespace ProgressiveSample
             var playerSuck = other.GetComponentInParent<PlayerSuck>();
             if (playerSuck && playerSuck.isOwner)
             {
-                _playerInRange = playerSuck;
-                _startingLootCount = Mathf.Max(1, playerSuck.currentCapacity);
-                _depositTimer = 0f;
-
-                if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
-                {
-                    SubscribeShopInput();
-                    if (_openShopCanvas)
-                        _openShopCanvas.SetActive(true);
-                }
+                BeginUnloading(playerSuck);
                 return;
             }
 
             var loot = other.GetComponentInParent<Loot>();
-            if (loot && (!loot.isSpawned || loot.isOwner) && !IsAlreadyFlying(loot))
+            if (loot && (!loot.isSpawned || loot.isOwner) &&
+                (loot.rigidbody == null || !loot.rigidbody.isKinematic) && !IsAlreadyFlying(loot))
             {
-                if (EconomyManager.Instance == null || !EconomyManager.Instance.IsSiloFull)
+                if (EconomyManager.Instance == null || !EconomyManager.Instance.IsSiloFull ||
+                    EconomyManager.BypassesSilo(loot.resourceType))
                     StartLootFlight(loot);
+            }
+        }
+
+        private void OnTriggerStay(Collider other)
+        {
+            // Ownership can become available after the player first overlaps the depot.
+            var local = PlayerSuck.LocalInstance;
+            if (_playerInRange == null && local != null && other.attachedRigidbody != null &&
+                other.attachedRigidbody.gameObject == local.gameObject)
+                BeginUnloading(local);
+        }
+
+        private void BeginUnloading(PlayerSuck player)
+        {
+            if (_playerInRange == player) return;
+            _playerInRange = player;
+            _startingLootCount = Mathf.Max(1, player.currentCapacity);
+            _depositTimer = 0f;
+            if (InstanceHandler.TryGetInstance(out UpgradeShopView _))
+            {
+                SubscribeShopInput();
+                if (_openShopCanvas)
+                    _openShopCanvas.SetActive(true);
             }
         }
 
@@ -228,15 +244,17 @@ namespace ProgressiveSample
             {
                 // Reserve space for items already mid-air so Silo never overflows
                 double inFlightUnits = GetInFlightTotalUnits();
-                if (econ.TotalSiloStored + inFlightUnits >= econ.MaxSiloCapacity - 0.01)
+                if (econ.TotalSiloStored + inFlightUnits >= econ.MaxSiloCapacity - 0.01 &&
+                    !_playerInRange.FirstForgeCargo().HasValue)
                 {
                     SetDepositing(false);
                     if (_fullSiloWarnCooldown <= 0f)
                     {
-                        _fullSiloWarnCooldown = 1.6f;
+                        _fullSiloWarnCooldown = 10f;
                         FloatingTextManager.Spawn(
-                            transform.position + Vector3.up * 2.3f,
-                            "SILOZ PLIN! Mărește RPM sau Silozul",
+                            transform.position + (ForestArtStyle.Detailed
+                                ? new Vector3(0f, .8f, -4.9f) : Vector3.up * 2.3f),
+                            FullSiloHint(),
                             new Color(1f, 0.42f, 0.32f),
                             1.05f,
                             1.3f);
@@ -257,25 +275,58 @@ namespace ProgressiveSample
 
             while (_depositTimer >= interval && _playerInRange.currentCapacity > 0)
             {
-                if (econ != null && (econ.TotalSiloStored + GetInFlightTotalUnits()) >= econ.MaxSiloCapacity - 0.01)
-                    break;
-
-                _depositTimer -= interval;
-                if (_playerInRange.TryTakeOneLoot(out var loot, out var stack))
+                ResourceType? onlyType = null;
+                if (econ != null && econ.TotalSiloStored + GetInFlightTotalUnits() >= econ.MaxSiloCapacity - 0.01)
                 {
-                    if (loot != null)
-                        StartLootFlight(loot);
-                    else
-                        OnLootDroppedIntoShredder(stack.ResourceType, stack.StackAmount);
+                    onlyType = _playerInRange.FirstForgeCargo();
+                    if (!onlyType.HasValue) break;
                 }
+                if (!_playerInRange.TryTakeOneLoot(out var loot, out var stack, onlyType)) break;
+                _depositTimer -= interval;
+                if (loot != null)
+                    StartLootFlight(loot);
+                else
+                    OnLootDroppedIntoShredder(stack.ResourceType, stack.StackAmount);
             }
+        }
+
+        private static string FullSiloHint()
+        {
+            var quest = ForestExpedition.Instance;
+            if (quest == null || quest.CopperUnlocked) return "Siloz plin · Mărește turația sau capacitatea.";
+            if (quest.LoggingCampBuilt && quest.SeveredRoots == 2 &&
+                InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades) && upgrades.GetLevel(UpgradeType.ShredderBlades) < 2)
+                return "Siloz plin · [B] → Tocător → Lame. Poți instala al doilea nivel.";
+            var shredder = MegaShredderController.Instance;
+            bool menuOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
+                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
+                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
+            if (shredder != null && !shredder.IsOverheated && !shredder.IsOverclockActive && !menuOpen)
+                return "Siloz plin · [F] accelerează tocătorul.";
+            if (quest.Stage == ForestStage.Repaired && (quest.TargetHealth > 1f || !quest.NeedsBiomass))
+                return "Tocătorul lucrează · Atacă fisura marcată pe radar.";
+            return "Siloz plin · Rucsacul are prioritate la descărcare.";
+        }
+
+        internal bool HasSpaceAfterPlayerDelivery(double freeSpace, double droneCargo)
+        {
+            double reserved = GetInFlightTotalUnits();
+            if (_playerInRange != null)
+            {
+                reserved += _playerInRange.TotalCarriedUnits;
+                var forgeCargo = _playerInRange.FirstForgeCargo();
+                if (forgeCargo.HasValue) reserved -= _playerInRange.GetCarriedUnits(forgeCargo.Value);
+            }
+            // An unoccupied depot retains its original single-stack overflow for compressed drone loads.
+            return reserved <= 0 || freeSpace >= reserved + droneCargo;
         }
 
         private double GetInFlightTotalUnits()
         {
             double sum = 0.0;
             for (int i = 0; i < _flyingLoot.Count; i++)
-                sum += _flyingLoot[i].StackAmount;
+                if (!EconomyManager.BypassesSilo(_flyingLoot[i].ResourceType))
+                    sum += _flyingLoot[i].StackAmount;
             return sum;
         }
 
@@ -367,7 +418,7 @@ namespace ProgressiveSample
                 var spiral = Quaternion.AngleAxis(flying.SpiralAngle, toBase) * perpendicular;
                 var spiralOffset = spiral * (spiralFalloff * 0.45f);
 
-                var wobble = Mathf.Sin(Time.time * _wobbleFrequency + flying.Loot.GetInstanceID()) * _wobbleAmplitude;
+                var wobble = Mathf.Sin(Time.time * _wobbleFrequency + (flying.Loot.GetHashCode() & 0xFF)) * _wobbleAmplitude;
                 var wobbleOffset = perpendicular * (wobble * spiralFalloff);
 
                 flying.Loot.transform.position = basePosition + spiralOffset + wobbleOffset;

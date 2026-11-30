@@ -24,7 +24,7 @@ namespace ProgressiveSample
     [Serializable]
     public class GameSaveData
     {
-        public int version = 3;
+        public int version = 8;
         public long lastSaveUnixSeconds;
         public BigDouble credits;
         public BigDouble totalCreditsRun;
@@ -43,6 +43,20 @@ namespace ProgressiveSample
         public int completedContracts;
         public long nodesHarvested;
         public long meteorsSmashed;
+        public ForestExpeditionState forestExpedition;
+        public CopperExpeditionState copperExpedition;
+        public GoldExpeditionState goldExpedition;
+        public GoldIndustryState goldIndustry;
+        public CrystalExpeditionState crystalExpedition;
+        public CrystalIndustryState crystalIndustry;
+        public CoreExpeditionState coreExpedition;
+        public double copperOre;
+        public int copperCoils;
+        public int copperForgeTier;
+        public bool quarryRelayBuilt;
+        public SavedVector3 quarryRelayPosition;
+        public SavedVector3 goldRelayPosition;
+        public SavedVector3 crystalRelayPosition;
     }
 
     /// <summary>
@@ -64,7 +78,17 @@ namespace ProgressiveSample
         private BigDouble _pendingOfflineCredits = BigDouble.Zero;
         private double _pendingOfflineSeconds;
 
-        public string SaveFilePath => Path.Combine(Application.persistentDataPath, SaveFileName);
+        public string SaveFilePath
+        {
+            get
+            {
+#if UNITY_EDITOR
+                string playtestPath = UnityEditor.SessionState.GetString("ForestPlaytest.SavePath", "");
+                if (!string.IsNullOrEmpty(playtestPath)) return playtestPath;
+#endif
+                return Path.Combine(Application.persistentDataPath, SaveFileName);
+            }
+        }
         public event Action<BigDouble, double> OnOfflineProgressGranted; // (creditsEarned, elapsedSeconds)
 
         public bool TryConsumePendingOfflineProgress(out BigDouble creditsEarned, out double elapsedSeconds)
@@ -214,8 +238,78 @@ namespace ProgressiveSample
                     CacheUpgradeLevels();
                 }
 
-                if (FieldRelayManager.Instance != null && data.fieldRelays != null)
+                var expedition = ForestExpedition.Instance;
+                if (expedition != null)
+                {
+                    var state = data.forestExpedition;
+                    if (state == null || data.version < 4)
+                    {
+                        state = new ForestExpeditionState
+                        {
+                            legacyWorkshop = data.version < 4 &&
+                                (data.totalCreditsAllTime > BigDouble.Zero || data.upgradeLevels?.Count > 0 ||
+                                 data.prestigeCount > 0 || data.coreAscensionCount > 0)
+                        };
+                        if (data.prestigeCount > 0 || data.coreAscensionCount > 0 ||
+                            data.upgradeLevels?.Exists(n => n.id == (int)UpgradeType.PiercingTier && n.level > 0) == true)
+                            state.stage = ForestStage.Copper;
+                        else if (data.upgradeLevels?.Exists(n => n.id == (int)UpgradeType.DroneCount && n.level > 0) == true)
+                            state.stage = ForestStage.Repaired;
+                    }
+                    expedition.RestoreState(state);
+                    if (expedition.CopperUnlocked && upgrades != null)
+                        upgrades.UnlockCopper();
+                }
+
+                var quarry = CopperExpedition.Instance;
+                if (quarry != null)
+                {
+                    var state = data.copperExpedition;
+                    if (data.version < 6 && data.upgradeLevels?.Exists(n =>
+                        n.id == (int)UpgradeType.PiercingTier && n.level >= 2) == true)
+                    {
+                        // Preserve gold and later biomes that were reachable on earlier versions.
+                        state ??= new CopperExpeditionState();
+                        state.goldUnlocked = true;
+                    }
+                    quarry.RestoreState(state);
+                    if (quarry.GoldUnlocked && upgrades != null)
+                        upgrades.UnlockGold();
+                }
+
+                var gold = GoldExpedition.Instance;
+                bool alreadyReachedCrystal = data.version < 6 && data.upgradeLevels?.Exists(n =>
+                    n.id == (int)UpgradeType.PiercingTier && n.level >= 3) == true;
+                if (gold != null)
+                {
+                    // JsonUtility can materialize a missing inline class as a default-valued instance.
+                    var state = data.version < 6
+                        ? new GoldExpeditionState { crystalUnlocked = alreadyReachedCrystal }
+                        : data.goldExpedition;
+                    gold.RestoreState(state);
+                    if (gold.CrystalUnlocked && upgrades != null) upgrades.UnlockCrystal();
+                }
+
+                var crystal = CrystalExpedition.Instance;
+                bool alreadyReachedMeteorite = data.version < 7 && data.upgradeLevels?.Exists(n =>
+                    n.id == (int)UpgradeType.PiercingTier && n.level >= 4) == true;
+                if (crystal != null)
+                {
+                    var state = data.version < 7
+                        ? new CrystalExpeditionState { meteoriteUnlocked = alreadyReachedMeteorite }
+                        : data.crystalExpedition;
+                    crystal.RestoreState(state);
+                    if (crystal.MeteoriteUnlocked && upgrades != null) upgrades.UnlockMeteorite();
+                }
+
+                CoreExpedition.Instance?.RestoreState(data.coreExpedition);
+
+                if (FieldRelayManager.Instance != null)
+                {
                     FieldRelayManager.Instance.LoadSavedPositions(data.fieldRelays);
+                    var p = data.quarryRelayPosition;
+                    FieldRelayManager.Instance.RestoreQuarryRelay(data.quarryRelayBuilt, new Vector3(p.x, p.y, p.z));
+                }
 
                 if (EconomyManager.Instance != null)
                 {
@@ -228,8 +322,31 @@ namespace ProgressiveSample
                         data.coreShards,
                         data.totalItemsShredded,
                         data.siloAmounts);
-
-                    ProcessOfflineProgress(data.lastSaveUnixSeconds);
+                    EconomyManager.Instance.RestoreCopper(data.copperOre, data.copperCoils, data.copperForgeTier);
+                    EconomyManager.Instance.RestoreGoldIndustry(data.version < 6 ? null : data.goldIndustry);
+                    EconomyManager.Instance.RestoreCrystalIndustry(data.version < 7 ? null : data.crystalIndustry);
+                    CoreExpedition.Instance?.MoveLegacyMatter(EconomyManager.Instance);
+                    double offlineSeconds = ProcessOfflineProgress(data.lastSaveUnixSeconds);
+                    if (data.version >= 7) EconomyManager.Instance.AdvanceCrystalIndustry(offlineSeconds);
+                    // Grandfather completed chapters only after simulating the equipment held on the old version.
+                    if (data.version < 6 && expedition != null && expedition.CopperUnlocked && !expedition.LoggingCampBuilt)
+                    {
+                        var clearedForest = expedition.CaptureState();
+                        clearedForest.loggingCampBuilt = true;
+                        clearedForest.loggingLoads = ForestExpedition.LoggingLoadsRequired;
+                        expedition.RestoreState(clearedForest);
+                    }
+                    if (alreadyReachedCrystal)
+                        EconomyManager.Instance.RestoreGoldIndustry(new GoldIndustryState { extractorBuilt = true });
+                    if (alreadyReachedMeteorite)
+                        EconomyManager.Instance.RestoreCrystalIndustry(new CrystalIndustryState { goldDrillBuilt = true });
+                    var relays = FieldRelayManager.Instance;
+                    if (EconomyManager.Instance.CopperExtractorBuilt && relays != null && !relays.QuarryRelayBuilt && quarry != null)
+                        relays.RestoreQuarryRelay(true, quarry.MonolithPosition - Vector3.forward * 50f);
+                    var p = data.goldRelayPosition;
+                    relays?.RestoreGoldRelay(new Vector3(p.x, p.y, p.z));
+                    var c = data.crystalRelayPosition;
+                    relays?.RestoreCrystalRelay(new Vector3(c.x, c.y, c.z));
                 }
             }
             catch (Exception ex)
@@ -238,32 +355,50 @@ namespace ProgressiveSample
             }
         }
 
-        private void ProcessOfflineProgress(long lastSaveUnixSeconds)
+        private double ProcessOfflineProgress(long lastSaveUnixSeconds)
         {
             if (lastSaveUnixSeconds <= 0 || EconomyManager.Instance == null)
-                return;
+                return 0;
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             double elapsed = Math.Clamp(now - lastSaveUnixSeconds, 0.0, MaxOfflineSeconds);
             if (elapsed < 10.0)
-                return;
+            {
+                EconomyManager.Instance.AdvanceGoldIndustry(elapsed);
+                return elapsed;
+            }
 
-            // 1. Drain any resources left in the Silo + passive Autonomous Drone deliveries while away
+            // Share a single processing and storage budget across all silo-bound drone cargo.
             double ratePerSec = (PlayerUpgrades.ShredderRpm / 60.0) * Mathf.Max(1f, PlayerUpgrades.ShredderBlades);
             double maxProcessable = ratePerSec * elapsed;
 
-            double droneUnitsPerSec = DroneFleetManager.EstimatePassiveUnitsPerSecond(out ResourceType droneRes);
-            if (droneUnitsPerSec > 0.0)
+            var econ = EconomyManager.Instance;
+            double[] rates = DroneFleetManager.EstimatePassiveRates();
+            double siloRate = 0.0;
+            for (int i = 0; i < rates.Length; i++)
             {
-                double producedOffline = droneUnitsPerSec * elapsed;
-                // Cap total offline drone deposit to what Shredder + Silo could handle during elapsed time
-                double maxAccept = maxProcessable + EconomyManager.Instance.MaxSiloCapacity;
-                double toDeposit = Math.Min(producedOffline, maxAccept);
-                if (toDeposit > 0.0)
-                    EconomyManager.Instance.DepositToSilo(droneRes, toDeposit, allowSingleStackOverflow: true);
+                if (!EconomyManager.BypassesSilo((ResourceType)i)) siloRate += rates[i];
             }
 
-            EconomyManager.Instance.ConsumeAndShredOffline(
+            double available = Math.Max(0.0, maxProcessable + econ.MaxSiloCapacity - econ.TotalSiloStored);
+            double siloSeconds = siloRate > 0.0 ? Math.Min(elapsed, available / siloRate) : 0.0;
+            double loggingWood = ForestLoggingCamp.AdvanceOffline(elapsed, siloSeconds);
+            for (int i = 0; i < rates.Length; i++)
+            {
+                var resource = (ResourceType)i;
+                double seconds = EconomyManager.BypassesSilo(resource) ? elapsed : siloSeconds;
+                double units = resource == ResourceType.Wood
+                    ? Math.Max(0.0, rates[i] - ForestLoggingCamp.WorkforceWoodRate) * seconds + loggingWood
+                    : rates[i] * seconds;
+                if (units <= 0.0) continue;
+                double accepted = econ.DepositToSilo(resource, units, allowSingleStackOverflow: true);
+                if (resource == ResourceType.Wood && loggingWood > 0.0 && accepted > 0.0)
+                    ForestLoggingCamp.NotifyOfflineDelivery(Math.Min(loggingWood, accepted));
+            }
+            AlloyRefineryController.Instance?.ProcessOfflineCopper(elapsed);
+            econ.AdvanceGoldIndustry(elapsed);
+
+            econ.ConsumeAndShredOffline(
                 maxProcessable,
                 PlayerUpgrades.ShredValueMultiplier,
                 PlayerUpgrades.ShredCritChance,
@@ -282,11 +417,14 @@ namespace ProgressiveSample
                     _pendingOfflineSeconds = elapsed;
                 }
             }
+            return elapsed;
         }
 
         public void SaveGame()
         {
-            if (!_loaded || EconomyManager.Instance == null)
+            if (!_loaded || EconomyManager.Instance == null || ForestExpedition.Instance == null ||
+                CopperExpedition.Instance == null || GoldExpedition.Instance == null || CrystalExpedition.Instance == null ||
+                FieldRelayManager.Instance == null)
                 return;
 
             try
@@ -294,7 +432,16 @@ namespace ProgressiveSample
                 var econ = EconomyManager.Instance;
                 var data = new GameSaveData
                 {
-                    version = 3,
+                    forestExpedition = ForestExpedition.Instance.CaptureState(),
+                    copperExpedition = CopperExpedition.Instance.CaptureState(),
+                    goldExpedition = GoldExpedition.Instance.CaptureState(),
+                    goldIndustry = econ.CaptureGoldIndustry(),
+                    crystalExpedition = CrystalExpedition.Instance.CaptureState(),
+                    coreExpedition = CoreExpedition.Instance?.CaptureState(),
+                    crystalIndustry = econ.CaptureCrystalIndustry(),
+                    copperOre = econ.CopperOre,
+                    copperCoils = econ.CopperCoils,
+                    copperForgeTier = econ.CopperForgeTier,
                     lastSaveUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     credits = econ.Credits,
                     totalCreditsRun = econ.TotalCreditsRun,
@@ -312,8 +459,15 @@ namespace ProgressiveSample
                     meteorsSmashed = ContractManager.Instance != null ? ContractManager.Instance.MeteorsSmashed : 0
                 };
 
-                if (FieldRelayManager.Instance != null)
-                    FieldRelayManager.Instance.CollectSavedPositions(data.fieldRelays);
+                var relays = FieldRelayManager.Instance;
+                relays.CollectSavedPositions(data.fieldRelays);
+                data.quarryRelayBuilt = relays.QuarryRelayBuilt;
+                Vector3 quarryPosition = relays.QuarryRelayPosition;
+                data.quarryRelayPosition = new SavedVector3 { x = quarryPosition.x, y = quarryPosition.y, z = quarryPosition.z };
+                Vector3 goldPosition = relays.GoldRelayPosition;
+                data.goldRelayPosition = new SavedVector3 { x = goldPosition.x, y = goldPosition.y, z = goldPosition.z };
+                Vector3 crystalPosition = relays.CrystalRelayPosition;
+                data.crystalRelayPosition = new SavedVector3 { x = crystalPosition.x, y = crystalPosition.y, z = crystalPosition.z };
 
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     data.siloAmounts[i] = econ.GetSiloAmount((ResourceType)i);
@@ -345,16 +499,40 @@ namespace ProgressiveSample
                     data.upgradeLevels.AddRange(_lastKnownUpgradeLevels);
                 }
 
-                string json = JsonUtility.ToJson(data, true);
-                string tempPath = SaveFilePath + ".tmp";
-                File.WriteAllText(tempPath, json);
-                if (File.Exists(SaveFilePath))
-                    File.Delete(SaveFilePath);
-                File.Move(tempPath, SaveFilePath);
+                WriteSaveFile(SaveFilePath, JsonUtility.ToJson(data, true));
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[SaveManager] Eroare la salvare: {ex.Message}");
+            }
+        }
+
+        private static void WriteSaveFile(string path, string json)
+        {
+            string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tempPath, json);
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                            File.Replace(tempPath, path, null);
+                        else
+                            File.Move(tempPath, path);
+                        break;
+                    }
+                    catch (IOException) when (attempt < 3 && File.Exists(tempPath))
+                    {
+                        // Antivirus or indexing can briefly hold the destination on Windows.
+                        System.Threading.Thread.Sleep(10 * (attempt + 1));
+                    }
+                }
+            }
+            finally
+            {
+                File.Delete(tempPath);
             }
         }
 
@@ -375,6 +553,11 @@ namespace ProgressiveSample
             _pendingOfflineCredits = BigDouble.Zero;
             _pendingOfflineSeconds = 0.0;
 
+            ForestExpedition.Instance?.ResetProgress();
+            CopperExpedition.Instance?.ResetProgress();
+            GoldExpedition.Instance?.ResetProgress();
+            CrystalExpedition.Instance?.ResetProgress();
+            CoreExpedition.Instance?.RestoreState(null);
             if (upgrades != null)
                 upgrades.ResetAllLevels();
 
@@ -410,7 +593,10 @@ namespace ProgressiveSample
                 DroneFleetManager.Instance.ResetFleet();
 
             if (FieldRelayManager.Instance != null)
+            {
                 FieldRelayManager.Instance.ResetAllRelays();
+                FieldRelayManager.Instance.RestoreQuarryRelay(false, Vector3.zero);
+            }
 
             if (EconomyManager.Instance != null)
             {
@@ -423,6 +609,11 @@ namespace ProgressiveSample
                     BigDouble.Zero,
                     BigDouble.Zero,
                     null);
+                EconomyManager.Instance.RestoreCopper(0, 0);
+                EconomyManager.Instance.RestoreGoldIndustry(null);
+                EconomyManager.Instance.RestoreCrystalIndustry(null);
+                FieldRelayManager.Instance?.RestoreGoldRelay(Vector3.zero);
+                FieldRelayManager.Instance?.RestoreCrystalRelay(Vector3.zero);
             }
         }
     }

@@ -37,6 +37,9 @@ namespace ProgressiveSample
 
         private readonly Dictionary<Vector2Int, GameObject> _spawnedResources = new();
         private readonly List<Vector2Int> _spawnedResourceKeys = new();
+        // A displaced deposit still belongs to its original cell and keeps its damage, yield and respawn.
+        private readonly Dictionary<Vector2Int, (Vector3 Home, Vector2Int? Slot)> _workshopMoves = new();
+        private readonly HashSet<Vector2Int> _workshopSlots = new();
 
         private readonly Dictionary<Vector2Int, float> _respawnCells = new();
         private readonly List<Vector2Int> _respawnCellKeys = new();
@@ -55,11 +58,13 @@ namespace ProgressiveSample
         private Vector3 _worldCenter;
         private Loot _defaultLootPrefab;
         private int _resourceLayer = 6;
+        private ForestVegetationArt _forestArt;
 
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
             CacheRingSpawnTemplates();
+            if (ForestArtStyle.Detailed) _forestArt = new ForestVegetationArt(transform);
         }
 
         private void Start()
@@ -68,6 +73,7 @@ namespace ProgressiveSample
             _worldCenter = baseObj != null
                 ? new Vector3(baseObj.transform.position.x, 0f, baseObj.transform.position.z)
                 : Vector3.zero;
+            if (_forestArt != null) StartCoroutine(_forestArt.BuildUnderstory(_worldCenter));
         }
 
         private void CacheRingSpawnTemplates()
@@ -115,6 +121,7 @@ namespace ProgressiveSample
         protected override void OnDestroy()
         {
             base.OnDestroy();
+            _forestArt?.Dispose();
             InstanceHandler.UnregisterInstance<ResourceSpawner>();
         }
 
@@ -162,6 +169,13 @@ namespace ProgressiveSample
 
             if (!found) return;
 
+            if (_forestArt != null && resource.TryGetComponent<BaseMineable>(out var node) &&
+                node.resourceType == ResourceType.Wood && node.currentHealth <= 0)
+            {
+                var radius = BiomeRingCatalog.GetByResource(ResourceType.Wood).OuterRadius;
+                if ((resource.transform.position - _worldCenter).sqrMagnitude < radius * radius)
+                    _forestArt.LeaveStump(resource.transform, respawnDelay);
+            }
             RemoveSpawnedResource(foundCell);
             _occupiedCells.Remove(foundCell);
 
@@ -174,6 +188,86 @@ namespace ProgressiveSample
             _respawnCells[foundCell] = Time.time + respawnDelay;
             if (!_respawnCellKeys.Contains(foundCell))
                 _respawnCellKeys.Add(foundCell);
+        }
+
+        private static float WorkshopRadius(ResourceType type, float scale) =>
+            .20f + (type == ResourceType.Wood ? 1.8f : 1.2f) * scale;
+
+        private static bool WorkshopBlocksSpawn(Vector3 position, ResourceType type, float scale) =>
+            ForestArtStyle.Detailed && FieldRelayManager.Instance != null &&
+            FieldRelayManager.Instance.CoversOre(position, WorkshopRadius(type, scale));
+
+        internal void UpdateWorkshopClearance(FieldRelayManager workshops)
+        {
+            foreach (var cell in _spawnedResourceKeys)
+            {
+                var obj = _spawnedResources[cell];
+                if (!obj || !obj.TryGetComponent<BaseMineable>(out var node)) continue;
+                bool moved = _workshopMoves.TryGetValue(cell, out var previous);
+                Vector3 home = moved ? previous.Home : obj.transform.position;
+                float radius = WorkshopRadius(node.resourceType, obj.transform.localScale.x);
+                if (!workshops.CoversOre(home, radius))
+                {
+                    if (!moved) continue;
+                    ReleaseWorkshopSlot(cell);
+                    obj.transform.position = home;
+                    obj.SetActive(true);
+                    continue;
+                }
+                if (moved && previous.Slot.HasValue && !workshops.CoversOre(obj.transform.position, radius)) continue;
+
+                ReleaseWorkshopSlot(cell);
+                if (FindWorkshopSlot(cell, home, radius, workshops, out var slot))
+                {
+                    _workshopMoves[cell] = (home, slot);
+                    _workshopSlots.Add(slot);
+                    obj.transform.position = CellToWorld(slot);
+                    obj.SetActive(true);
+                }
+                else
+                {
+                    // A completely packed border has no legal survey slot. Keep the live node in
+                    // reserve until moving a workshop releases its home or another position.
+                    _workshopMoves[cell] = (home, null);
+                    obj.SetActive(false);
+                }
+            }
+        }
+
+        private bool FindWorkshopSlot(Vector2Int cell, Vector3 home, float radius, FieldRelayManager workshops, out Vector2Int slot)
+        {
+            var homeRing = BiomeRingCatalog.GetAtDistance((home - _worldCenter).magnitude);
+            for (int step = 1; step <= 14; step++)
+                for (int z = -step; z <= step; z++)
+                    for (int x = -step; x <= step; x++)
+                    {
+                        if (Mathf.Abs(x) != step && Mathf.Abs(z) != step) continue;
+                        var candidate = cell + new Vector2Int(x, z);
+                        if (_occupiedCells.Contains(candidate) || _workshopSlots.Contains(candidate) || _respawnCells.ContainsKey(candidate)) continue;
+                        Vector3 point = CellToWorld(candidate);
+                        Vector3 local = point - _worldCenter;
+                        float distance = local.magnitude;
+                        if (distance < homeRing.InnerRadius || distance >= homeRing.OuterRadius ||
+                            workshops.CoversOre(point, radius) || MineralTerrainArt.IsPassage(local, radius) ||
+                            IsInExclusionZone(point)) continue;
+                        if (homeRing.ResourceType == ResourceType.Wood && ForestFloorArt.IsTrail(new Vector2(local.x, local.z))) continue;
+                        if ((ForestExpedition.Instance != null && ForestExpedition.Instance.IsLandmarkArea(point, radius)) ||
+                            (CopperExpedition.Instance != null && CopperExpedition.Instance.IsLandmarkArea(point, radius)) ||
+                            (GoldExpedition.Instance != null && GoldExpedition.Instance.IsLandmarkArea(point, radius)) ||
+                            (CrystalExpedition.Instance != null && CrystalExpedition.Instance.IsLandmarkArea(point))) continue;
+                        if (Physics.CheckSphere(point + Vector3.up * .55f, radius, 1 << _resourceLayer, QueryTriggerInteraction.Ignore)) continue;
+                        slot = candidate;
+                        return true;
+                    }
+            slot = default;
+            return false;
+        }
+
+        private void ReleaseWorkshopSlot(Vector2Int cell)
+        {
+            if (!_workshopMoves.TryGetValue(cell, out var move)) return;
+            if (move.Slot.HasValue) _workshopSlots.Remove(move.Slot.Value);
+            _workshopMoves.Remove(cell);
         }
 
         private void BurstSpawnAroundPlayer(Transform player)
@@ -258,7 +352,7 @@ namespace ProgressiveSample
 
         private bool TrySpawnAtCell(Vector2Int cell)
         {
-            if (_occupiedCells.Contains(cell)) return false;
+            if (_occupiedCells.Contains(cell) || _workshopSlots.Contains(cell)) return false;
             if (_attemptedCells.Contains(cell)) return false;
 
             _attemptedCells.Add(cell);
@@ -270,8 +364,14 @@ namespace ProgressiveSample
                 position.x * noiseScale + _noiseOffsetX,
                 position.z * noiseScale + _noiseOffsetZ);
 
-            if (noise < densityThreshold) return false;
+            if (noise < densityThreshold && (_forestArt == null ||
+                !ForestVegetationArt.IsRimTreeCell(cell, position, _worldCenter, minSpacing))) return false;
             if (IsInExclusionZone(position)) return false;
+            if (ForestExpedition.Instance != null && ForestExpedition.Instance.IsLandmarkArea(position)) return false;
+            if (CopperExpedition.Instance != null && CopperExpedition.Instance.IsLandmarkArea(position)) return false;
+            if (GoldExpedition.Instance != null && GoldExpedition.Instance.IsLandmarkArea(position)) return false;
+            if (CrystalExpedition.Instance != null && CrystalExpedition.Instance.IsLandmarkArea(position)) return false;
+            if (CoreExpedition.Instance != null && CoreExpedition.Instance.IsLandmarkArea(position, 1.8f)) return false;
 
             float distFromCenter = new Vector2(position.x - _worldCenter.x, position.z - _worldCenter.z).magnitude;
             if (distFromCenter > BiomeRingCatalog.WorldOuterRadius - 4f)
@@ -296,10 +396,14 @@ namespace ProgressiveSample
                 Random.Range(-minSpacing * 0.4f, minSpacing * 0.4f));
 
             Vector3 finalPos = position + jitter;
+            if (ForestArtStyle.Detailed && MineralTerrainArt.IsPassage(finalPos - _worldCenter, .7f)) return false;
             GameObject instance;
 
             if (ring.ResourceType == ResourceType.Wood)
             {
+                Vector3 local = finalPos - _worldCenter;
+                bool detailedForest = _forestArt != null && local.sqrMagnitude < ring.OuterRadius * ring.OuterRadius;
+                if (detailedForest && ForestFloorArt.IsTrail(new Vector2(local.x, local.z))) return false;
                 SpawnLayer layer = SelectLayer(position);
                 if (layer == null) return false;
                 if (!IsPositionClear(position, layer.minDistanceBetween)) return false;
@@ -307,8 +411,12 @@ namespace ProgressiveSample
                 GameObject prefab = layer.GetPrefab();
                 if (prefab == null) return false;
 
-                instance = Instantiate(prefab, finalPos, layer.GetRotation(finalPos));
-                instance.transform.localScale = layer.GetScale(finalPos) * depthScale;
+                Quaternion rotation = layer.GetRotation(finalPos);
+                Vector3 treeScale = layer.GetScale(finalPos) * depthScale;
+                if (WorkshopBlocksSpawn(finalPos, ResourceType.Wood, treeScale.x)) return false;
+                instance = Instantiate(prefab, finalPos, rotation);
+                instance.transform.localScale = treeScale;
+                if (detailedForest) _forestArt.StyleTree(instance, cell);
 
                 if (isMega)
                     ProceduralNodeFactory.AttachMegaHalo(instance.transform, ring.FrontierGlowColor, _resourceLayer);
@@ -321,6 +429,7 @@ namespace ProgressiveSample
                 if (!IsPositionClear(position, ring.MinSpacing)) return false;
                 Loot lootTemplate = _defaultLootPrefab != null ? _defaultLootPrefab : BaseMineable.DefaultLootPrefab;
                 float nodeScale = Random.Range(0.88f, 1.18f) * depthScale;
+                if (WorkshopBlocksSpawn(finalPos, ring.ResourceType, nodeScale)) return false;
                 Quaternion nodeRot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
                 instance = ProceduralNodeFactory.SpawnRingNode(
                     ring, finalPos, nodeRot, nodeScale, lootTemplate, _resourceLayer,
@@ -411,6 +520,7 @@ namespace ProgressiveSample
 
         private void RemoveSpawnedResource(Vector2Int cell)
         {
+            ReleaseWorkshopSlot(cell);
             _spawnedResources.Remove(cell);
             _spawnedResourceKeys.Remove(cell);
         }

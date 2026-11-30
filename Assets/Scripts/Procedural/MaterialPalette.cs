@@ -159,8 +159,9 @@ namespace ProgressiveSample
                     {
                         // Dark crystal cavern slate with glowing cyan vein cracks
                         float crack = Mathf.Abs(n2 - 0.5f);
-                        if (crack < 0.032f)
-                            col = Color.Lerp(col, accentColor, 0.68f);
+                        // Keep floor veins below the brightness of turret beams and the Hydra's active facet.
+                        float glow = (1f - Mathf.SmoothStep(0f, 1f, crack / .029f)) * Mathf.SmoothStep(.35f, .85f, n1);
+                        col = Color.Lerp(col, accentColor, .26f * glow);
                     }
                     else if (ringNumber == 5)
                     {

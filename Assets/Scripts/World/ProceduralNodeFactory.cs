@@ -63,30 +63,13 @@ namespace ProgressiveSample
             col.height = ring.RingNumber >= 4 ? 2.4f : 1.75f;
             col.center = new Vector3(0f, col.height * 0.46f, 0f);
 
-            switch (ring.ResourceType)
+            if (ForestArtStyle.Detailed && ring.ResourceType >= ResourceType.Copper && ring.ResourceType <= ResourceType.CoreMatter)
+                OreDepositArt.Attach(root.transform, ring.ResourceType, resourceLayer, isMegaNode);
+            else
             {
-                case ResourceType.Copper:
-                    BuildCopperVein(root.transform, resourceLayer);
-                    break;
-                case ResourceType.Gold:
-                    BuildGoldVault(root.transform, resourceLayer);
-                    break;
-                case ResourceType.Crystal:
-                    BuildCrystalCluster(root.transform, resourceLayer);
-                    break;
-                case ResourceType.Meteorite:
-                    BuildMeteoriteCraterNode(root.transform, resourceLayer);
-                    break;
-                case ResourceType.CoreMatter:
-                    BuildCoreMatterMonolith(root.transform, resourceLayer);
-                    break;
-                default:
-                    BuildCopperVein(root.transform, resourceLayer);
-                    break;
+                BuildClassicNode(root.transform, ring.ResourceType, resourceLayer);
+                if (isMegaNode) AttachMegaHalo(root.transform, ring.FrontierGlowColor, resourceLayer);
             }
-
-            if (isMegaNode)
-                AttachMegaHalo(root.transform, ring.FrontierGlowColor, resourceLayer);
 
             // Add BaseMineable AFTER building visual children so CacheMaterials picks up all renderers
             int finalHp = overrideMaxHealth > 0 ? overrideMaxHealth : ring.NodeMaxHealth;
@@ -100,6 +83,18 @@ namespace ProgressiveSample
                 defaultLootPrefab);
 
             return root;
+        }
+
+        private static void BuildClassicNode(Transform node, ResourceType type, int layer)
+        {
+            switch (type)
+            {
+                case ResourceType.Gold: BuildGoldVault(node, layer); break;
+                case ResourceType.Crystal: BuildCrystalCluster(node, layer); break;
+                case ResourceType.Meteorite: BuildMeteoriteCraterNode(node, layer); break;
+                case ResourceType.CoreMatter: BuildCoreMatterMonolith(node, layer); break;
+                default: BuildCopperVein(node, layer); break;
+            }
         }
 
         /// <summary>

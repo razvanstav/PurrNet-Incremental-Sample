@@ -131,7 +131,7 @@ namespace ProgressiveSample
 
             Vector3 center = ProceduralWorldRings.Instance != null ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero;
             Vector2 flatOff = new(_rb.position.x - center.x, _rb.position.z - center.z);
-            float maxR = BiomeRingCatalog.PlayerBoundaryRadius;
+            float maxR = BiomeRingCatalog.AccessibleRadius;
             if (flatOff.sqrMagnitude > maxR * maxR)
             {
                 flatOff = flatOff.normalized * maxR;
@@ -197,7 +197,7 @@ namespace ProgressiveSample
                 if (extra == null || !_hitResources.Add(extra)) continue;
 
                 if (extra is BaseMineable baseMineable)
-                    baseMineable.ApplyDamage(aoeDamage);
+                    baseMineable.ApplyDamage(aoeDamage, this);
                 else
                     extra.OnDashHit(this);
             }

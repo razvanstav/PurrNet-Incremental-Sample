@@ -31,21 +31,34 @@ namespace ProgressiveSample
 
         private void Awake()
         {
-            _meshFilters = GetComponentsInChildren<MeshFilter>();
-            _skinnedRenderers = GetComponentsInChildren<SkinnedMeshRenderer>();
             _propertyBlock = new MaterialPropertyBlock();
-            
-            _bakedMeshes = new Mesh[_skinnedRenderers.Length];
-            for (int i = 0; i < _skinnedRenderers.Length; i++)
-            {
-                _bakedMeshes[i] = new Mesh();
-            }
+            RefreshRenderers();
 
             if (_ghostMaterial != null)
             {
                 _initialColor = _ghostMaterial.GetColor(BaseColor);
                 _ghostMaterial.enableInstancing = true;
             }
+        }
+
+        internal void RefreshRenderers()
+        {
+            _ghosts.Clear();
+            ReleaseBakedMeshes();
+            _meshFilters = GetComponentsInChildren<MeshFilter>();
+            _skinnedRenderers = GetComponentsInChildren<SkinnedMeshRenderer>();
+            _bakedMeshes = new Mesh[_skinnedRenderers.Length];
+            for (int i = 0; i < _bakedMeshes.Length; i++)
+                _bakedMeshes[i] = new Mesh();
+        }
+
+        private void OnDestroy() => ReleaseBakedMeshes();
+
+        private void ReleaseBakedMeshes()
+        {
+            if (_bakedMeshes == null) return;
+            foreach (var mesh in _bakedMeshes)
+                if (mesh != null) Destroy(mesh);
         }
 
         private void LateUpdate()

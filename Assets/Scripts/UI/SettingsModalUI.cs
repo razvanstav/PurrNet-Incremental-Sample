@@ -79,6 +79,7 @@ namespace ProgressiveSample
                     RefreshTelemetry();
             }
 
+            if (CoreVictoryUI.BlocksGameInput) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
@@ -382,19 +383,11 @@ namespace ProgressiveSample
                 ("DEZACTIVAT", () => { PlayerSuck.AutoMagnetEnabled = false; PlayerPrefs.SetInt("Setting_AutoMagnet", 0); PlayerPrefs.Save(); RefreshButtonStates(); }, () => !PlayerSuck.AutoMagnetEnabled)
             });
 
-            // Note box at bottom of right column
-            var noteBox = CreateBox(rightCol.transform, "NoteBox",
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -412f), new Vector2(-32f, 92f),
-                new Color(0.065f, 0.085f, 0.125f, 0.95f));
-            var noteTxt = CreateText(noteBox.transform, "NoteText",
-                "<color=#38BDF8>NOTĂ 4K & CONTROALE NOI:</color>\n" +
-                "<size=88%>• În Unity Editor rezoluția depinde de fereastra Game (debifează Low Res Aspect Ratios); în build .exe se aplică instant.\n" +
-                "• <b>[G]</b> Plasează Releu Extracție  •  <b>[H]</b> Teleport Bază  •  <b>[M]</b> Scară Radar  •  <b>[SCROLL]</b> Zoom</size>",
-                12.5f, TextAlignmentOptions.TopLeft);
-            noteTxt.fontStyle = FontStyles.Normal;
-            noteTxt.color = new Color(0.80f, 0.87f, 0.95f);
-            Stretch(noteTxt.rectTransform, 12f, 8f, -12f, -8f);
+            BuildOptionRow(rightCol.transform, -412f, "ASPECT PLANETĂ · LA URMĂTOAREA PORNIRE", new (string, System.Action, System.Func<bool>)[]
+            {
+                ("CLASIC", () => { ForestArtStyle.ChooseForNextSession(false); RefreshButtonStates(); }, () => !ForestArtStyle.Preferred),
+                ("DETALIAT", () => { ForestArtStyle.ChooseForNextSession(true); RefreshButtonStates(); }, () => ForestArtStyle.Preferred)
+            });
 
             // Footer strip (34px)
             var footer = CreateBox(win.transform, "Footer",

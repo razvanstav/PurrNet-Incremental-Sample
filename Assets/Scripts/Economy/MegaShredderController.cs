@@ -23,6 +23,7 @@ namespace ProgressiveSample
         private readonly List<Transform> _rightBlades = new();
         private readonly List<Material> _ventMaterials = new();
         private TextMeshPro _statusBillboard;
+        private GameObject _shopPrompt;
         private Camera _mainCam;
 
         // Overclock & Heat state
@@ -112,11 +113,18 @@ namespace ProgressiveSample
                 var child = transform.GetChild(i);
                 if (child.GetComponent<Canvas>() != null)
                 {
-                    // Translate prompt text to Romanian & lift above Shredder
-                    child.localPosition = new Vector3(0f, 2.75f, 0f);
                     var tmp = child.GetComponentInChildren<TMP_Text>(true);
-                    if (tmp != null)
-                        tmp.text = "[E / B] MAGAZIN";
+                    if (ForestArtStyle.Detailed)
+                    {
+                        // Base owns this object's proximity state. Render its prompt on the shared apron sign.
+                        _shopPrompt = child.gameObject;
+                        if (tmp != null) tmp.enabled = false;
+                    }
+                    else
+                    {
+                        child.localPosition = new Vector3(0f, 2.75f, 0f);
+                        if (tmp != null) tmp.text = "[E / B] MAGAZIN";
+                    }
                     continue;
                 }
 
@@ -141,6 +149,20 @@ namespace ProgressiveSample
             _visualRoot.SetParent(transform, false);
             _visualRoot.localPosition = Vector3.zero;
 
+            if (ForestArtStyle.Detailed)
+            {
+                _visualRoot.localScale = new Vector3(1.25f, 1f, 1.25f);
+                var vent = MaterialPalette.CreateDynamic(new Color(.15f,.85f,1f), .55f,.17f);
+                _ventMaterials.Add(vent);
+                _siloMoundMaterial = MaterialPalette.CreateDynamic(ResourceCatalog.Get(ResourceType.Wood).PrimaryColor, .2f);
+                _hopperRoot = ForestMachineArt.BuildShredder(_visualRoot, _leftBlades, _rightBlades, _siloMoundMaterial, vent, out _siloMoundTransform);
+            }
+            else BuildOriginalShredder();
+            BuildStatusSign();
+        }
+
+        private void BuildOriginalShredder()
+        {
             var darkSteelMat = MaterialPalette.Get(new Color(0.16f, 0.18f, 0.22f), 0.45f, 0.55f);
             var midSteelMat = MaterialPalette.Get(new Color(0.28f, 0.31f, 0.37f), 0.55f, 0.65f);
             var hazardYellowMat = MaterialPalette.Get(new Color(0.95f, 0.72f, 0.12f), 0.35f, 0.20f);
@@ -158,6 +180,9 @@ namespace ProgressiveSample
             // 3. Upper Funnel Hopper
             _hopperRoot = CreateMeshPart("FunnelHopper", _visualRoot, ProceduralMeshKit.GetHopperMesh(), midSteelMat);
             _hopperRoot.localPosition = new Vector3(0f, 0.76f, 0f);
+            var intakeRim = CreateMeshPart("IntakeRim", _hopperRoot, ProceduralMeshKit.GetPylonHaloMesh(), hazardYellowMat);
+            intakeRim.localPosition = new Vector3(0f, 0.60f, 0f);
+            intakeRim.localScale = new Vector3(1.30f, 0.36f, 1.30f);
 
             // 4. Visible Silo Resource Mound inside Hopper (rises with Silo fill %)
             _siloMoundMaterial = MaterialPalette.CreateDynamic(ResourceCatalog.Get(ResourceType.Wood).PrimaryColor, 0.2f, 0f);
@@ -166,12 +191,12 @@ namespace ProgressiveSample
             _siloMoundTransform.localScale = Vector3.zero;
 
             // 5. Counter-Rotating Sawblade Shafts inside the Hopper Throat
-            BuildSawbladeArray(bladeSteelMat);
+            BuildSawbladeArray(bladeSteelMat, darkSteelMat);
 
-            // 6. Four Glowing Power / Overclock Core Vents on Cardinal Sides
+            // 6. Guarded heat indicators set into faceted service covers
             for (int i = 0; i < 4; i++)
             {
-                float angle = i * 90f;
+                float angle = 22.5f + i * 90f;
                 var ventMat = MaterialPalette.CreateDynamic(
                     new Color(0.15f, 0.85f, 1.0f),
                     0.6f,
@@ -184,47 +209,84 @@ namespace ProgressiveSample
                 Destroy(vent.GetComponent<Collider>());
                 vent.transform.SetParent(_visualRoot, false);
                 Quaternion rot = Quaternion.Euler(0f, angle, 0f);
-                vent.transform.localPosition = rot * new Vector3(0f, 0.44f, 0.96f);
-                vent.transform.localRotation = rot;
-                vent.transform.localScale = new Vector3(0.52f, 0.34f, 0.12f);
+                Vector3 mount = rot * new Vector3(0f, 0.44f, 1.08f);
+                Quaternion face = rot * Quaternion.Euler(-14f, 0f, 0f);
+                var cover = CreateMeshPart($"VentHousing_{i}", _visualRoot, ProceduralMeshKit.GetCoinMesh(), midSteelMat);
+                cover.localPosition = mount;
+                cover.localRotation = face * Quaternion.Euler(90f, 0f, 0f);
+                cover.localScale = new Vector3(1.70f, 0.58f, 0.78f);
+
+                vent.transform.localPosition = mount + face * new Vector3(0f, 0f, 0.049f);
+                vent.transform.localRotation = face;
+                vent.transform.localScale = new Vector3(0.53f, 0.13f, 0.022f);
                 vent.GetComponent<MeshRenderer>().sharedMaterial = ventMat;
+
+                var guard = CreateMeshPart($"VentGuard_{i}", _visualRoot, vent.GetComponent<MeshFilter>().sharedMesh, midSteelMat);
+                guard.localPosition = mount + face * new Vector3(0f, 0f, 0.056f);
+                guard.localRotation = face * Quaternion.Euler(0f, 0f, -22f);
+                guard.localScale = new Vector3(0.085f, 0.23f, 0.048f);
             }
 
-            // 7. Floating 3D Status Billboard above the Shredder
-            var signGo = new GameObject("ShredderStatusSign");
-            signGo.transform.SetParent(transform, false);
-            signGo.transform.localPosition = new Vector3(0f, 2.22f, 0f);
-            _statusBillboard = signGo.AddComponent<TextMeshPro>();
-            var existingTmp = FindFirstObjectByType<TMP_Text>();
-            if (existingTmp != null && existingTmp.font != null)
-                _statusBillboard.font = existingTmp.font;
-            _statusBillboard.alignment = TextAlignmentOptions.Center;
-            _statusBillboard.fontSize = 2.65f;
-            _statusBillboard.fontStyle = FontStyles.Bold;
-            _statusBillboard.textWrappingMode = TextWrappingModes.NoWrap;
-            _statusBillboard.text = "TOCĂTOR CENTRAL";
         }
 
-        private void BuildSawbladeArray(Material bladeMat)
+        private void BuildStatusSign()
+        {
+            var signGo = new GameObject("ShredderStatusSign");
+            signGo.transform.SetParent(transform, false);
+            signGo.transform.localPosition = ForestArtStyle.Detailed ? new Vector3(4.72f, .65f, 1.38f) : new Vector3(0f, 2.22f, 0f);
+            _statusBillboard = signGo.AddComponent<TextMeshPro>();
+            var existingTmp = FindFirstObjectByType<TMP_Text>();
+            if (ForestArtStyle.Detailed && TMP_Settings.defaultFontAsset != null)
+                _statusBillboard.font = TMP_Settings.defaultFontAsset;
+            else if (existingTmp != null && existingTmp.font != null)
+                _statusBillboard.font = existingTmp.font;
+            _statusBillboard.alignment = TextAlignmentOptions.Center;
+            _statusBillboard.fontSize = ForestArtStyle.Detailed ? 3.6f : 2.65f;
+            _statusBillboard.fontStyle = ForestArtStyle.Detailed ? FontStyles.Normal : FontStyles.Bold;
+            _statusBillboard.textWrappingMode = TextWrappingModes.NoWrap;
+            _statusBillboard.text = "TOCĂTOR CENTRAL";
+            if (ForestArtStyle.Detailed)
+            {
+                signGo.transform.localRotation = Quaternion.Euler(63.5f, 0f, 0f);
+                ForestMachineArt.BuildStatusPlate(signGo.transform);
+            }
+        }
+
+        private void BuildSawbladeArray(Material bladeMat, Material shaftMat)
         {
             _leftBlades.Clear();
             _rightBlades.Clear();
 
-            var bladeMesh = ProceduralMeshKit.GetSawbladeMesh();
-            int bladePairs = 4;
-            for (int i = 0; i < bladePairs; i++)
+            const float shaftX = 0.25f;
+            const float shaftHeight = 0.30f;
+            // Point both local spin axes down -Z so the top teeth feed inward.
+            var axisRotation = Quaternion.Euler(-90f, 0f, 0f);
+            var shaftMesh = ProceduralMeshKit.GetCoinMesh();
+            for (int side = -1; side <= 1; side += 2)
             {
-                float zOffset = -0.33f + i * 0.22f;
+                var shaft = CreateMeshPart(side < 0 ? "LeftShaft" : "RightShaft", _hopperRoot, shaftMesh, shaftMat);
+                // The prism starts at its end face on the near hopper wall.
+                shaft.localPosition = new Vector3(side * shaftX, shaftHeight, 0.60f);
+                shaft.localRotation = axisRotation;
+                shaft.localScale = new Vector3(0.50f, 15f, 0.50f);
+            }
+
+            var bladeMesh = ProceduralMeshKit.GetSawbladeMesh();
+            // The starter pair sits at the drop point. Upgrades add interleaved cutters along both shafts.
+            float[] bladeStations = { -0.10f, 0.10f, -0.30f, 0.30f };
+            for (int i = 0; i < bladeStations.Length; i++)
+            {
+                float zOffset = bladeStations[i];
 
                 var left = CreateMeshPart($"SawLeft_{i}", _hopperRoot, bladeMesh, bladeMat);
-                left.localPosition = new Vector3(-0.22f, 0.22f, zOffset);
-                left.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                left.localPosition = new Vector3(-shaftX, shaftHeight, zOffset + 0.05f);
+                left.localRotation = axisRotation;
                 left.localScale = Vector3.one * 0.78f;
                 _leftBlades.Add(left);
 
                 var right = CreateMeshPart($"SawRight_{i}", _hopperRoot, bladeMesh, bladeMat);
-                right.localPosition = new Vector3(0.22f, 0.22f, zOffset);
-                right.localRotation = Quaternion.Euler(18f, 0f, 90f);
+                right.localPosition = new Vector3(shaftX, shaftHeight, zOffset - 0.05f);
+                right.localRotation = axisRotation * Quaternion.Euler(0f, 15f, 0f);
                 right.localScale = Vector3.one * 0.78f;
                 _rightBlades.Add(right);
             }
@@ -288,7 +350,7 @@ namespace ProgressiveSample
                     _overheated = true;
                     _overclockActive = false;
                     FloatingTextManager.Spawn(
-                        transform.position + Vector3.up * 2.1f,
+                        transform.position + (ForestArtStyle.Detailed ? new Vector3(4.2f, 1.1f, -2.8f) : Vector3.up * 2.1f),
                         "SUPRAÎNCĂLZIT! Răcire...",
                         new Color(1f, 0.35f, 0.2f),
                         1.15f,
@@ -366,7 +428,8 @@ namespace ProgressiveSample
 
             if (_batchedPopupCredits <= BigDouble.Zero) return;
 
-            Vector3 pos = transform.position + new Vector3(0f, 1.85f, 0f);
+            Vector3 pos = transform.position + (ForestArtStyle.Detailed
+                ? new Vector3(3.9f, .76f, -2.9f) : new Vector3(0f, 1.85f, 0f));
             if (_batchedHadCrit)
             {
                 string msg = $"CRIT! +{_batchedPopupCredits.Format()} Cr";
@@ -396,7 +459,7 @@ namespace ProgressiveSample
             float degPerSec = Mathf.Clamp(visualRpm * 4.5f, 90f, 1800f);
             float deltaAngle = degPerSec * Time.deltaTime;
 
-            int unlockedVisualPairs = Mathf.Clamp(Mathf.CeilToInt(EffectiveBladeCount), 1, _leftBlades.Count);
+            int unlockedVisualPairs = Mathf.Clamp(Mathf.CeilToInt(EffectiveBladeCount) + (ForestArtStyle.Detailed ? 1 : 0), 1, _leftBlades.Count);
             for (int i = 0; i < _leftBlades.Count; i++)
             {
                 bool activePair = i < unlockedVisualPairs;
@@ -407,7 +470,7 @@ namespace ProgressiveSample
 
                 if (!activePair) continue;
 
-                // Rotate around the blade disc's local Y axis (since disc is tilted 90 deg on Z)
+                // Both discs spin around their local Y axis.
                 _leftBlades[i].Rotate(0f, deltaAngle, 0f, Space.Self);
                 _rightBlades[i].Rotate(0f, -deltaAngle, 0f, Space.Self);
             }
@@ -421,8 +484,13 @@ namespace ProgressiveSample
                         Mathf.Lerp(0.45f, 1.05f, fill),
                         Mathf.Lerp(0.18f, 0.95f, fill),
                         Mathf.Lerp(0.45f, 1.05f, fill));
+                if (ForestArtStyle.Detailed)
+                {
+                    targetScale = Vector3.Scale(targetScale, new Vector3(1f, .55f, .54f));
+                    _siloMoundTransform.localPosition = new Vector3(0f, Mathf.Lerp(.29f,.74f,fill), 1.26f);
+                }
+                else _siloMoundTransform.localPosition = new Vector3(0f, Mathf.Lerp(0.12f, 0.46f, fill), 0f);
                 _siloMoundTransform.localScale = Vector3.Lerp(_siloMoundTransform.localScale, targetScale, Time.deltaTime * 8f);
-                _siloMoundTransform.localPosition = new Vector3(0f, Mathf.Lerp(0.12f, 0.46f, fill), 0f);
             }
 
             // Update Core Vent glow based on Overclock / Overheat
@@ -460,6 +528,17 @@ namespace ProgressiveSample
 
                 if (econ != null)
                 {
+                    if (ForestArtStyle.Detailed)
+                    {
+                        string title = _shopPrompt != null && _shopPrompt.activeInHierarchy ? "[E / B] MAGAZIN" : "TOCĂTOR";
+                        string storage = econ.IsSiloFull ? "<color=#FF9D82>SILOZ PLIN</color>" :
+                            $"Siloz {Mathf.CeilToInt((float)econ.TotalSiloStored)}/{Mathf.RoundToInt((float)econ.MaxSiloCapacity)}";
+                        string mode = _overheated ? "\n<color=#FF9D82>RĂCIRE</color>" :
+                            IsOverclockActive ? "\n<color=#FFCE73>OVERCLOCK ×2.5</color>" : "";
+                        _statusBillboard.text = $"<b><color=#FFE4A0>{title}</color></b>\n" +
+                            $"{EffectiveRpm:F0} RPM · {UnitsPerSecond:F1}/s\n{storage}{mode}";
+                        return;
+                    }
                     string siloState = econ.IsSiloFull
                         ? "<color=#FF5544>SILOZ PLIN!</color>"
                         : $"Siloz: {Mathf.CeilToInt((float)econ.TotalSiloStored)}/{Mathf.RoundToInt((float)econ.MaxSiloCapacity)}";

@@ -119,6 +119,7 @@ namespace ProgressiveSample
 
         private void Update()
         {
+            if (CoreVictoryUI.BlocksGameInput) return;
             var kb = Keyboard.current;
             if (kb != null)
             {

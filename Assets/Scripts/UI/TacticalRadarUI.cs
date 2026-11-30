@@ -32,6 +32,7 @@ namespace ProgressiveSample
         private RectTransform _baseBlip;
         private RectTransform _playerBlip;
         private RectTransform _meteorBlip;
+        private RectTransform _forestObjectiveBlip;
         private Image _meteorImg;
         private readonly List<RectTransform> _droneBlips = new();
         private readonly List<RectTransform> _relayBlips = new();
@@ -262,6 +263,9 @@ namespace ProgressiveSample
             _meteorImg = _meteorBlip.GetComponent<Image>();
             _meteorBlip.gameObject.SetActive(false);
 
+            _forestObjectiveBlip = CreateBlip(viewport.transform, "ForestObjective", 9f, new Color(0.68f, 0.90f, 1f), 45f);
+            _forestObjectiveBlip.gameObject.SetActive(false);
+
             // Player directional marker (bright white square + forward cyan nose)
             _playerBlip = CreateBlip(viewport.transform, "PlayerBlip", 8.5f, Color.white, 0f);
             var nose = CreateBlip(_playerBlip, "PlayerNose", 5f, new Color(0.28f, 0.92f, 1.00f, 1f), 45f);
@@ -371,6 +375,22 @@ namespace ProgressiveSample
 
             // Base blip (clamped to rim so you always know which direction Base is!)
             PlaceBlip(_baseBlip, center, radarOrigin, viewRange, halfPx, clampToRim: true);
+
+            Vector3 destination = default;
+            var expedition = ForestExpedition.Instance;
+            bool showObjective = expedition != null && expedition.TryGetObjectivePosition(out destination);
+            if (!showObjective && CopperExpedition.Instance != null)
+                showObjective = CopperExpedition.Instance.TryGetObjectivePosition(out destination);
+            if (!showObjective && GoldExpedition.Instance != null)
+                showObjective = GoldExpedition.Instance.TryGetObjectivePosition(out destination);
+            if (!showObjective && CrystalExpedition.Instance != null)
+                showObjective = CrystalExpedition.Instance.TryGetObjectivePosition(out destination);
+            if (!showObjective && CoreExpedition.Instance != null)
+                showObjective = CoreExpedition.Instance.TryGetObjectivePosition(out destination);
+            if (_forestObjectiveBlip.gameObject.activeSelf != showObjective)
+                _forestObjectiveBlip.gameObject.SetActive(showObjective);
+            if (showObjective)
+                PlaceBlip(_forestObjectiveBlip, destination, radarOrigin, viewRange, halfPx, clampToRim: true);
 
             // Player blip + heading arrow
             PlaceBlip(_playerBlip, playerPos, radarOrigin, viewRange, halfPx, clampToRim: true);
