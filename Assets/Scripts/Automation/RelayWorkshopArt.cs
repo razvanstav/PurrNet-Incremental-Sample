@@ -5,7 +5,7 @@ using Object = UnityEngine.Object;
 namespace ProgressiveSample
 {
     // The deployable relay carries the entire workshop, including its stock rack, when relocated.
-    internal sealed class RelayWorkshopArt
+    internal sealed partial class RelayWorkshopArt
     {
         private readonly Dictionary<Material, List<CombineInstance>> _parts = new();
         private readonly Mesh _box = ProceduralMeshKit.BuildTaperedPrism(4, .707107f, .707107f, 1);
@@ -16,7 +16,7 @@ namespace ProgressiveSample
         private readonly Material _steel = MaterialPalette.Get(new Color(.55f,.61f,.61f), .54f, .39f);
         private readonly Material _cream = MaterialPalette.Get(new Color(.85f,.82f,.66f), .34f, .1f);
         private readonly Material _accent;
-        private static readonly Dictionary<ResourceType, (Mesh Mesh, Material[] Materials)> Cache = new();
+        private static readonly Dictionary<(string, ResourceType), (Mesh Mesh, Material[] Materials)> Cache = new();
         private static int DeckColumns(ResourceType type) => type == ResourceType.Crystal ? 6 : 8;
 
         internal static Rect Footprint(Vector3 position, ResourceType type)
@@ -32,6 +32,7 @@ namespace ProgressiveSample
             {
                 ResourceType.Copper => new Color(.92f,.48f,.19f),
                 ResourceType.Gold => new Color(.94f,.65f,.17f),
+                ResourceType.Wood => new Color(.98f,.58f,.10f),
                 _ => new Color(.45f,.73f,.78f)
             };
             _accent = MaterialPalette.Get(enamel, .44f, .25f);
@@ -46,9 +47,8 @@ namespace ProgressiveSample
 
         internal static void Build(Transform relay, ResourceType type)
         {
-            if (!Cache.TryGetValue(type, out var kit) || !kit.Mesh)
+            Cast(relay, "Atelier de extracție", type, Vector3.zero, art =>
             {
-                var art = new RelayWorkshopArt(type);
                 art.ServiceDeck(type);
                 switch (type)
                 {
@@ -56,13 +56,27 @@ namespace ProgressiveSample
                     case ResourceType.Gold: art.AssayBench(); break;
                     case ResourceType.Crystal: art.OpticalBench(); break;
                 }
+            });
+        }
+
+        private static Transform Cast(Transform relay, string name, ResourceType type, Vector3 position,
+            System.Action<RelayWorkshopArt> draw)
+        {
+            var key = (name, type);
+            if (!Cache.TryGetValue(key, out var kit) || !kit.Mesh)
+            {
+                var art = new RelayWorkshopArt(type);
+                draw(art);
                 kit = art.Bake();
-                Cache[type] = kit;
+                kit.Mesh.name = name;
+                Cache[key] = kit;
             }
-            var station = new GameObject("Atelier de extracție", typeof(MeshFilter), typeof(MeshRenderer));
+            var station = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             station.transform.SetParent(relay, false);
+            station.transform.localPosition = position;
             station.GetComponent<MeshFilter>().sharedMesh = kit.Mesh;
             station.GetComponent<MeshRenderer>().sharedMaterials = kit.Materials;
+            return station.transform;
         }
 
         private (Mesh, Material[]) Bake()
@@ -133,14 +147,6 @@ namespace ProgressiveSample
                 Cylinder(_iron, new(x-.10f,.99f,-.21f), new(x+.10f,.99f,-.21f), .39f);
             }
             Cylinder(_steel, new(-2.87f,1.04f,-.21f), new(-1.16f,1.04f,-.21f), .13f);
-            Cylinder(_iron, new(-2.60f,1.04f,-.21f), new(-1.45f,1.04f,-.21f), .46f);
-            for (int i = 0; i < 8; i++)
-            {
-                float x = -2.54f + .136f*i;
-                Cylinder(copper, new(x,1.04f,-.21f), new(x+.116f,1.04f,-.21f), .49f);
-            }
-            foreach (float x in new[] { -2.69f, -1.43f })
-                Cylinder(_accent, new(x,1.04f,-.21f), new(x+.08f,1.04f,-.21f), .57f);
             // The pay-off spindle feeds an insulated entry in the relay cabinet.
             Cylinder(copper, new(-1.53f,.78f,-.53f), new(-.61f,.54f,-.57f), .06f);
             Cylinder(patina, new(-.71f,.55f,-.57f), new(-.54f,.52f,-.57f), .14f);
@@ -150,6 +156,13 @@ namespace ProgressiveSample
                 Cylinder(i % 2 == 0 ? patina : copper, new(-2.76f + i*.32f,.63f,.94f),
                     new(-2.72f + i*.32f,.84f,.94f), .17f);
         }
+
+        internal static void CompactWindingBench(Transform parent) =>
+            Cast(parent, "Banc de bobinaj", ResourceType.Copper, Vector3.zero, art =>
+            {
+                art.Box(art._iron, new(-2.03f, .22f, .14f), new(1.95f, .44f, 1.65f));
+                art.WindingBench();
+            });
 
         private void AssayBench()
         {

@@ -51,6 +51,51 @@ public static class CoreFinaleCheck
 
             save.SaveGame();
             string current = File.ReadAllText(slot);
+            var meteorRun = JsonUtility.FromJson<GameSaveData>(current);
+            meteorRun.lastSaveUnixSeconds = 0;
+            meteorRun.coreExpedition = null;
+            meteorRun.upgradeLevels.RemoveAll(n => n.id == (int)UpgradeType.PiercingTier);
+            meteorRun.upgradeLevels.Add(new SavedNodeLevel { id = (int)UpgradeType.PiercingTier, level = 4 });
+            meteorRun.siloAmounts[(int)ResourceType.Meteorite] = 60;
+            meteorRun.credits = upgrades.GetDefinition(UpgradeType.PiercingTier).GetCostBig(4);
+            Check(CoreExpedition.MeteoriteDeliveryGoal == 15000, "T6 requires 15000 delivered meteorite");
+            var oldOrder = JsonUtility.FromJson<GameSaveData>(JsonUtility.ToJson(meteorRun));
+            oldOrder.version = 9;
+            oldOrder.coreExpedition = new CoreExpeditionState { meteoriteDelivered = 11999 };
+            File.WriteAllText(slot, JsonUtility.ToJson(oldOrder));
+            Reload();
+            Check(!finale.DrillMaterialsReady && finale.CaptureState().meteoriteDelivered == 11999,
+                "Unfinished v9 order keeps the exact delivered quantity");
+            oldOrder.coreExpedition.meteoriteDelivered = 12000;
+            File.WriteAllText(slot, JsonUtility.ToJson(oldOrder));
+            Reload();
+            save.SaveGame();
+            Reload();
+            Check(finale.DrillMaterialsReady && PlayerUpgrades.PiercingTier == 5 && economy.Credits == meteorRun.credits,
+                "A completed v9 order remains ready to purchase after resaving");
+            oldOrder.version = meteorRun.version;
+            File.WriteAllText(slot, JsonUtility.ToJson(oldOrder));
+            Reload();
+            Check(!finale.DrillMaterialsReady && finale.CaptureState().meteoriteDelivered == 12000,
+                "A new order at the previous threshold still needs 3000 more");
+            File.WriteAllText(slot, JsonUtility.ToJson(meteorRun));
+            Reload();
+            Check(!finale.DrillMaterialsReady && finale.CaptureState().meteoriteDelivered == 60, "Existing meteorite stock counts once");
+            economy.DepositToSilo(ResourceType.Meteorite, CoreExpedition.MeteoriteDeliveryGoal - 61, true);
+            Check(economy.DepositToSilo(ResourceType.Meteorite, 1) == 0, "A full silo cannot count a rejected delivery");
+            upgrades.TryPurchaseUpgrade(UpgradeType.PiercingTier);
+            Check(PlayerUpgrades.PiercingTier == 5 && economy.Credits == meteorRun.credits, "Credits alone cannot skip the shipment");
+            save.SaveGame();
+            Reload();
+            Check(finale.CaptureState().meteoriteDelivered == CoreExpedition.MeteoriteDeliveryGoal - 1, "Partial shipment survives reload without duplication");
+            economy.DepositToSilo(ResourceType.Meteorite, 1, true);
+            upgrades.TryPurchaseUpgrade(UpgradeType.PiercingTier);
+            Check(finale.DrillMaterialsReady && PlayerUpgrades.PiercingTier == 6 && economy.Credits == BigDouble.Zero,
+                "The last delivered fragment unlocks the existing priced drill");
+            economy.AddCredits(PrestigeManager.MinimumRunCreditsForPrestige, true);
+            Check(PrestigeManager.Instance.TryExecuteFranchisePrestige() && PlayerUpgrades.PiercingTier == 5 &&
+                finale.DrillMaterialsReady && upgrades.GetExpeditionLock(UpgradeType.PiercingTier) == null,
+                "Franchise resets the drill purchase and preserves the completed meteorite order");
             var oldSave = JsonUtility.FromJson<GameSaveData>(current);
             oldSave.version = 7;
             oldSave.lastSaveUnixSeconds = 0;
@@ -58,9 +103,22 @@ public static class CoreFinaleCheck
             oldSave.siloAmounts[(int)ResourceType.CoreMatter] = 9;
             File.WriteAllText(slot, JsonUtility.ToJson(oldSave));
             Reload();
-            Check(finale.StoredMatter == 9 && economy.GetSiloAmount(ResourceType.CoreMatter) == 0, "Existing core stock migrated once");
+            Check(finale.DrillMaterialsReady && finale.StoredMatter == 9 && economy.GetSiloAmount(ResourceType.CoreMatter) == 0,
+                "Existing T6 ownership and legacy core stock survived migration");
             File.WriteAllText(slot, current);
             Reload();
+            Place(finale.EntryPosition);
+            await Wait(2f);
+            var foreignCargo = new SavedBackpack {
+                stacks = new[] { new PlayerSuck.CapturedStack { ResourceType = ResourceType.Meteorite, StackAmount = 10, PrefabId = -1 } },
+                order = new int[player.maxCapacity]
+            };
+            typeof(PlayerSuck).GetMethod("RestoreBackpack", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(player, new object[] { foreignCargo });
+            Check(ExpeditionJournal.TryGetCurrent(out var unload) && unload.Action.Contains("[H]") &&
+                Vector3.Distance(unload.Position, ProceduralWorldRings.Instance.WorldCenter) < .1f,
+                "A full foreign backpack has a real unloading destination");
+            player.ClearCapturedItems();
 
             var deposit = Object.FindObjectsByType<BaseMineable>()
                 .Where(n => n.resourceType == ResourceType.CoreMatter && (n.transform.position - finale.EntryPosition).sqrMagnitude < 42 * 42)
@@ -99,12 +157,25 @@ public static class CoreFinaleCheck
                 economy.PhotonicCapacitors >= capacitorStart, "Insufficient matter cannot spend factory stock");
             finale.CaptureState().matter = balance;
 
-            double shipmentStock = Math.Max(0, 66000 - finale.StoredMatter) + 10;
+            var bills = new (int Matter, int Coils, int Ingots, int Capacitors)[]
+            {
+                (10000, 190, 55, 65), (30000, 380, 100, 120), (66000, 660, 190, 230)
+            };
+            double shipmentStock = Math.Max(0, bills.Sum(b => b.Matter) - finale.StoredMatter) + 10;
             economy.DepositToSilo(ResourceType.CoreMatter, shipmentStock);
             for (int i = 0; i < CoreExpedition.ResonatorCount; i++)
             {
+                var bill = bills[i];
+                Check(ExpeditionJournal.TryGetCurrent(out var mission) &&
+                    mission.Progress.Contains($"Materie {bill.Matter}/{bill.Matter}") &&
+                    mission.Progress.Contains($"Bobine {bill.Coils}/{bill.Coils}") &&
+                    mission.Progress.Contains($"Lingouri {bill.Ingots}/{bill.Ingots}") &&
+                    mission.Progress.Contains($"Condensatoare {bill.Capacitors}/{bill.Capacitors}"),
+                    $"Resonator {i + 1} quotes all four funded materials");
+                double matterBefore = finale.StoredMatter;
                 await DashAt(finale.ResonatorPosition(i));
-                Check(finale.CaptureState().resonators == i + 1, "Resonator installed in sequence");
+                Check(finale.CaptureState().resonators == i + 1 && finale.StoredMatter == matterBefore - bill.Matter,
+                    $"Resonator {i + 1} installed and charged its matter exactly once");
             }
             save.SaveGame();
             Reload();
@@ -134,7 +205,8 @@ public static class CoreFinaleCheck
             Check(finale.FragmentHome && !finale.Won, "Drone delivery unlocked seed without ending campaign early");
 
             await DashAt(finale.SeedPosition);
-            Check(finale.Won, "Dash awakened the seed and marked campaign won");
+            Check(finale.Won && finale.CaptureState().victoryPromptPending, "Dash awakened the seed and saved the pending victory");
+            Reload(); // Closing the game during the seed animation must preserve the reveal.
             await Wait(1.4f);
             Place(finale.SeedPosition + new Vector3(-2.5f, 0, -2f));
             await Wait(.9f);
@@ -142,11 +214,19 @@ public static class CoreFinaleCheck
             double panelDeadline = EditorApplication.timeSinceStartup + 5;
             while (!CoreVictoryUI.IsOpen && EditorApplication.timeSinceStartup < panelDeadline) await Task.Yield();
             Check(CoreVictoryUI.IsOpen, "Victory panel appeared after growth");
-            save.SaveGame();
+            keys.MakeCurrent();
+            InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Enter));
+            await Wait(.2f);
+            InputSystem.QueueStateEvent(keys, new KeyboardState());
+            Check(!CoreVictoryUI.IsOpen && !finale.CaptureState().victoryPromptPending, "Continuing acknowledges victory");
             Reload();
-            Check(finale.Won && finale.FragmentHome && upgrades.gameWon, "Victory reloaded");
+            Check(finale.Won && finale.FragmentHome && upgrades.gameWon && !finale.CaptureState().victoryPromptPending, "Victory reloaded without repeating the reveal");
             Check(economy.DepositToSilo(ResourceType.CoreMatter, 1, true) == 1, "Post-victory extraction continues");
-            return "PASS: [6] travel, v7 stock, real ore drop, backpack and depot routes, first unit, payment guards, three sockets, three seals, resumable shipment, seed, victory panel, reload, postgame.";
+            economy.AddCorporateShares(PrestigeManager.MinimumSharesForCoreAscension);
+            Check(PrestigeManager.Instance.TryExecuteCoreAscension() && finale.Won && PlayerUpgrades.PiercingTier == 5 &&
+                finale.DrillMaterialsReady && ExpeditionJournal.TryGetCurrent(out var postgame) &&
+                postgame.Action.Contains("Cumpără Perforare T6"), "Ascension keeps victory and guides the return to the core");
+            return "PASS: cumulative meteorite shipment, T6 purchase and legacy access, [6] travel, v7 stock, real ore drop, full foreign backpack, real receivers, payment guards, three sockets, seals, resumable shipment, seed, interrupted victory, dismissal, reload, postgame.";
         }
         finally
         {

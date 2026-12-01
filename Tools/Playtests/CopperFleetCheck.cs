@@ -9,6 +9,51 @@ using UnityEngine;
 
 public static class CopperFleetCheck
 {
+    public static string CheckNodeClaims()
+    {
+        if (!Application.isPlaying || string.IsNullOrEmpty(SessionState.GetString("ForestPlaytest.SavePath", "")))
+            throw new InvalidOperationException("Run in an isolated playtest.");
+        var fixture = new GameObject("Drone target test");
+        fixture.transform.position = new Vector3(4000, 0, 0);
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        try
+        {
+            BaseMineable Node(int meteorReward)
+            {
+                var ore = new GameObject("Ore target", typeof(SphereCollider));
+                ore.transform.SetParent(fixture.transform, false);
+                ore.layer = ProceduralNodeFactory.ResolveResourceLayer();
+                var mineable = ore.AddComponent<BaseMineable>();
+                mineable.ConfigureNode(ResourceType.Wood, 10, 1, 1, bonusMeteorJcReward: meteorReward);
+                Physics.SyncTransforms();
+                return mineable;
+            }
+            BaseMineable Selected()
+            {
+                object[] args = { ResourceType.Wood, fixture.transform.position, null };
+                typeof(HarvestDrone).GetMethod("TrySnapToNearbyNode", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, args);
+                return (BaseMineable)args[2];
+            }
+            var meteor = Node(2);
+            if (Selected() || meteor.HarvestByDrone())
+                throw new InvalidOperationException("A drone or sawmill can take the player's event meteor.");
+            var timber = Node(0);
+            if (Selected() != timber || !timber.HarvestByDrone() || timber.HarvestByDrone())
+                throw new InvalidOperationException("A regular node must be harvested exactly once.");
+            var worker = new GameObject("Second worker", typeof(HarvestDrone));
+            worker.transform.SetParent(fixture.transform, false);
+            var drone = worker.GetComponent<HarvestDrone>();
+            drone.Initialize(11, fixture.transform.position);
+            typeof(HarvestDrone).GetField("_targetNode", hidden).SetValue(drone, timber);
+            typeof(HarvestDrone).GetField("_stateTimer", hidden).SetValue(drone, 0f);
+            typeof(HarvestDrone).GetMethod("UpdateMining", hidden).Invoke(drone, null);
+            double cargo = (double)typeof(HarvestDrone).GetField("_cargoAmount", hidden).GetValue(drone);
+            if (cargo != 0) throw new InvalidOperationException("A second drone received cargo for an already harvested node.");
+            return "PASS: event meteor reserved, regular node selected and paid once, competing drone leaves empty.";
+        }
+        finally { UnityEngine.Object.Destroy(fixture); }
+    }
+
     public static async Task<string> Run()
     {
         const string slotKey = "ForestPlaytest.SavePath";
@@ -58,6 +103,7 @@ public static class CopperFleetCheck
             SessionState.SetString(slotKey, scratch);
             save.SaveGame();
             before = File.ReadAllText(scratch);
+            CheckNodeClaims();
             SetFleet(0);
             Check("empty fleet must not generate resources", !DroneFleetManager.HasForestryDrone &&
                 Array.TrueForAll(DroneFleetManager.EstimatePassiveRates(), r => r == 0));

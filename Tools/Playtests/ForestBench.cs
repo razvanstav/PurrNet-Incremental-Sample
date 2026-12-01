@@ -261,7 +261,8 @@ public static class ForestBench
             bool waitingForDrone = stage != "Repaired" && stage != "Copper";
             if (stage == "AtBase" && !quest.NeedsBiomass && upgrades.GetLevel(UpgradeType.DroneCount) == 0)
                 if (Buy(UpgradeType.DroneCount, 0)) return;
-            int reserve = waitingForDrone && economy.TotalCreditsAllTime.ToDouble() >= 120 ? 120 : 0;
+            int repairCost = upgrades.GetDefinition(UpgradeType.DroneCount).GetCost(0);
+            int reserve = stage == "AtBase" && economy.TotalCreditsAllTime.ToDouble() >= repairCost ? repairCost : 0;
             while (turn < Plan.Length)
             {
                 UpgradeType choice = Plan[turn];
@@ -389,7 +390,7 @@ public static class ForestBench
                     returnedForCharge = quest.SeveredRoots;
                     returning = true;
                 }
-                if (player.currentCapacity >= player.maxCapacity || (stage == "AtBase" && !quest.NeedsBiomass && economy.Credits.ToDouble() >= 120))
+                if (player.currentCapacity >= player.maxCapacity || (stage == "AtBase" && !quest.NeedsBiomass && economy.Credits.ToDouble() >= ForestExpedition.DroneRepairCredits))
                     returning = true;
                 if (returning && player.currentCapacity == 0 && homeDistance < 4f) returning = false;
                 if (returning)

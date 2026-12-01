@@ -6,7 +6,7 @@ namespace ProgressiveSample
     // Visuals are sized in metres around the existing gameplay anchors.
     internal static class ForestMachineArt
     {
-        private static Mesh _prism, _rim, _funnel, _timber, _statusPlate;
+        private static Mesh _prism, _rim, _funnel, _timber;
         private static Material _bark;
         private static Mesh Prism => _prism ? _prism : _prism = ProceduralMeshKit.BuildTaperedPrism(8, 1, 1, 1);
         private static Mesh Rim => _rim ? _rim : _rim = ProceduralMeshKit.BuildHollowHopper(8, 1, 1, 1, .14f);
@@ -30,37 +30,6 @@ namespace ProgressiveSample
 
         private static Transform Shell(string name, Transform parent, Material material, Vector3 pos, Vector3 scale)
             => Part(name, parent, Prism, material, pos, scale, Quaternion.identity);
-
-        internal static void BuildStatusPlate(Transform label)
-        {
-            if (!_statusPlate)
-            {
-                const float halfWidth = 1.71f, halfHeight = 1.02f, corner = .18f;
-                Vector2[] outline =
-                {
-                    new(-halfWidth, -halfHeight + corner), new(-halfWidth, halfHeight - corner),
-                    new(-halfWidth + corner, halfHeight), new(halfWidth - corner, halfHeight),
-                    new(halfWidth, halfHeight - corner), new(halfWidth, -halfHeight + corner),
-                    new(halfWidth - corner, -halfHeight), new(-halfWidth + corner, -halfHeight)
-                };
-                var vertices = new List<Vector3>();
-                var triangles = new List<int>();
-                for (int i = 0; i < outline.Length; i++)
-                {
-                    Vector3 a = outline[i], b = outline[(i + 1) % outline.Length];
-                    Vector3 outerA = a * 1.04f + Vector3.forward * .095f;
-                    Vector3 outerB = b * 1.04f + Vector3.forward * .095f;
-                    int start = vertices.Count;
-                    vertices.AddRange(new[] { Vector3.zero, a, b, a, outerA, outerB, b });
-                    triangles.AddRange(new[] { start, start + 1, start + 2, start + 3, start + 4, start + 5, start + 3, start + 5, start + 6 });
-                }
-                _statusPlate = new Mesh { name = "Plăcuță teșită" };
-                _statusPlate.SetVertices(vertices);
-                _statusPlate.SetTriangles(triangles, 0);
-                _statusPlate.RecalculateNormals();
-            }
-            Part("Panou de comandă", label, _statusPlate, Graphite, Vector3.forward * .09f, Vector3.one, Quaternion.identity);
-        }
 
         internal static Transform BuildShredder(Transform root, List<Transform> leftBlades, List<Transform> rightBlades,
             Material fillMaterial, Material ventMaterial, out Transform fill)
@@ -147,17 +116,21 @@ namespace ProgressiveSample
                 Quaternion.FromToRotation(Vector3.up,delta));
         }
 
-        internal static Transform Timber(string name, Transform parent, float length, float diameter)
+        internal static Mesh TimberMesh => _timber ? _timber : _timber = BuildTimberMesh();
+        internal static Material TimberSurface
         {
-            if (!_timber) _timber = BuildTimberMesh();
-            if (!_bark)
+            get
             {
+                if (_bark) return _bark;
                 _bark = MaterialPalette.CreateDynamic(Color.white,.22f);
                 var atlas = CreateTimberTexture();
                 MaterialPalette.SetTexture(_bark, atlas);
+                return _bark;
             }
-            return Part(name, parent, _timber, _bark, Vector3.zero, new(diameter,diameter,length), Quaternion.identity);
         }
+
+        internal static Transform Timber(string name, Transform parent, float length, float diameter) =>
+            Part(name, parent, TimberMesh, TimberSurface, Vector3.zero, new(diameter,diameter,length), Quaternion.identity);
 
         // The left half of this small atlas wraps around the bark. The right half maps to the two cut ends.
         private static Texture2D CreateTimberTexture()

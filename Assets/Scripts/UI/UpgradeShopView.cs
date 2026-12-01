@@ -4,19 +4,12 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using static ProgressiveSample.WorkshopMenuWindow;
 
 namespace ProgressiveSample
 {
-    /// <summary>
-    /// Counter-Strike 2 inspired 4-column Tactical Buy Menu:
-    /// Clean numbered categories (1. JUCĂTOR, 2. ASPIRATOR, 3. TOCĂTOR, 4. DRONE),
-    /// compact scannable cards with zero text clutter, 1-click buy or CS keyboard buy (1-4 -> 1-6),
-    /// [Q] multiplier toggle, and instant tab switch to [R] Laborator & Franciză.
-    /// </summary>
     public class UpgradeShopView : MonoBehaviour
     {
-        public static int CurrentBuyMultiplier { get; private set; } = 1;
-
         [SerializeField] private GameObject _panel;
         [SerializeField] private Transform _entriesContainer;
         [SerializeField] private UpgradeEntryView _entryPrefab;
@@ -26,113 +19,103 @@ namespace ProgressiveSample
         private bool _initialized;
         private int _openedFrame = -1;
         private string _dronePurchaseLock;
+        private string _drillPurchaseLock;
+        private float _nextLockCheck;
 
-        // Tactical CS-style Buy Menu runtime hierarchy
         private GameObject _tacticalRoot;
-        private TMP_FontAsset _font;
         private TMP_Text _walletText;
-        private TMP_Text _buyMultLabel;
         private TMP_Text _footerHintText;
-        private int _selectedColumn = -1; // -1 = none, 0..3 = keyboard-focused column
+        private RawImage _cabinet;
+        private int _categoryIndex;
+        private bool _itemShortcuts;
+        private readonly List<CategoryUI> _categories = new();
 
-        private readonly List<ColumnUI> _columns = new();
-        private readonly List<CardUI> _allCards = new();
-
-        private class ColumnUI
+        private class CategoryUI
         {
-            public int Index;
-            public string Title;
-            public Color Accent;
-            public Image HeaderBg;
-            public Image TopAccent;
+            public Image Tab;
+            public TMP_Text Title;
+            public TMP_Text Key;
+            public GameObject Group;
             public readonly List<CardUI> Cards = new();
         }
 
         private class CardUI
         {
-            public int ColumnIndex;
-            public int SlotNumber; // 1..6
             public UpgradeType Type;
             public string ShortTitle;
             public Button Button;
-            public Image BgImage;
             public Image KeyBadgeBg;
-            public TMP_Text KeyBadgeText;
             public TMP_Text TitleText;
             public TMP_Text LevelText;
             public TMP_Text StatText;
             public Image PriceBg;
+            public Button MapButton;
             public TMP_Text PriceText;
+            public WorkshopPartIcon Illustration;
         }
 
-        private struct CategorySpec
+        internal struct CategorySpec
         {
             public string Title;
             public Color Accent;
             public (UpgradeType Type, string ShortTitle)[] Items;
         }
 
-        private static readonly CategorySpec[] Categories =
+        internal static readonly CategorySpec[] Categories =
         {
             new()
             {
-                Title = "1 · JUCĂTOR",
-                Accent = new Color(0.96f, 0.65f, 0.14f, 1f),
+                Title = "Explorator",
+                Accent = WorkshopUI.Honey,
                 Items = new[]
                 {
-                    (UpgradeType.Damage, "IMPACT DASH"),
-                    (UpgradeType.DashDistance, "PROPULSIE"),
-                    (UpgradeType.MoveSpeed, "VITEZĂ"),
-                    (UpgradeType.InventorySpace, "RUCSAC"),
-                    (UpgradeType.WoodPerTree, "RANDAMENT"),
-                    (UpgradeType.PiercingTier, "PENETRARE")
+                    (UpgradeType.Damage, "Impact"),
+                    (UpgradeType.DashDistance, "Propulsie"),
+                    (UpgradeType.MoveSpeed, "Viteză"),
+                    (UpgradeType.InventorySpace, "Rucsac"),
+                    (UpgradeType.WoodPerTree, "Randament"),
+                    (UpgradeType.PiercingTier, "Perforare")
                 }
             },
             new()
             {
-                Title = "2 · VORTEX & ȘOC",
-                Accent = new Color(0.22f, 0.74f, 0.97f, 1f),
+                Title = "Aspirator",
+                Accent = new Color32(172, 206, 229, 255),
                 Items = new[]
                 {
-                    (UpgradeType.VacuumRange, "RAZĂ VORTEX"),
-                    (UpgradeType.VacuumForce, "TRACȚIUNE"),
-                    (UpgradeType.ShockwaveRadius, "UNDĂ ȘOC DASH")
+                    (UpgradeType.VacuumRange, "Rază de aspirare"),
+                    (UpgradeType.VacuumForce, "Tracțiune"),
+                    (UpgradeType.ShockwaveRadius, "Undă de șoc")
                 }
             },
             new()
             {
-                Title = "3 · TOCĂTOR",
-                Accent = new Color(0.98f, 0.57f, 0.24f, 1f),
+                Title = "Tocător",
+                Accent = new Color32(248, 169, 119, 255),
                 Items = new[]
                 {
-                    (UpgradeType.ShredderRpm, "TURAȚIE RPM"),
-                    (UpgradeType.SiloCapacity, "SILOZ BRUT"),
-                    (UpgradeType.ShredderBlades, "LAME PARALELE"),
-                    (UpgradeType.ShredValue, "VALOARE & CRIT")
+                    (UpgradeType.ShredderRpm, "Turație"),
+                    (UpgradeType.SiloCapacity, "Siloz"),
+                    (UpgradeType.ShredderBlades, "Lame paralele"),
+                    (UpgradeType.ShredValue, "Valoare și critice")
                 }
             },
             new()
             {
-                Title = "4 · AUTOMATIZARE",
-                Accent = new Color(0.20f, 0.83f, 0.60f, 1f),
+                Title = "Automatizare",
+                Accent = WorkshopUI.Mint,
                 Items = new[]
                 {
-                    (UpgradeType.DroneCount, "FLOTĂ DRONE"),
-                    (UpgradeType.DroneSpeed, "LASER & VITEZĂ"),
-                    (UpgradeType.DroneRingReach, "RADAR INELE"),
-                    (UpgradeType.FieldRelayCount, "RELEE CÂMP [G]")
+                    (UpgradeType.DroneCount, "Flotă de drone"),
+                    (UpgradeType.DroneSpeed, "Laser și viteză"),
+                    (UpgradeType.DroneRingReach, "Raza dronelor"),
+                    (UpgradeType.FieldRelayCount, "Relee de teren")
                 }
             }
         };
 
         public bool IsOpen => _tacticalRoot != null && _tacticalRoot.activeSelf;
         public int OpenedFrame => _openedFrame;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatic()
-        {
-            CurrentBuyMultiplier = 1;
-        }
 
         private void Awake()
         {
@@ -189,46 +172,35 @@ namespace ProgressiveSample
         {
             if (!IsOpen) return;
 
-            if (_upgrades != null && _dronePurchaseLock != _upgrades.GetExpeditionLock(UpgradeType.DroneCount))
-                Refresh();
+            if (_upgrades != null && Time.unscaledTime >= _nextLockCheck)
+            {
+                _nextLockCheck = Time.unscaledTime + .25f;
+                if (_dronePurchaseLock != _upgrades.GetExpeditionLock(UpgradeType.DroneCount) ||
+                    _drillPurchaseLock != _upgrades.GetExpeditionLock(UpgradeType.PiercingTier))
+                    Refresh();
+            }
 
             if (CoreVictoryUI.BlocksGameInput) return;
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            if (kb.qKey.wasPressedThisFrame)
+            if (kb.backspaceKey.wasPressedThisFrame || kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame)
             {
-                CycleBuyMultiplier();
-                return;
-            }
-
-            if (kb.backspaceKey.wasPressedThisFrame || kb.digit0Key.wasPressedThisFrame)
-            {
-                _selectedColumn = -1;
-                Refresh();
+                SelectCategory(_categoryIndex, false);
                 return;
             }
 
             int digit = ReadPressedDigit1To6(kb);
-            if (digit > 0)
+            if (digit == 0) return;
+            if (!_itemShortcuts)
             {
-                if (_selectedColumn < 0)
-                {
-                    if (digit <= _columns.Count)
-                    {
-                        _selectedColumn = digit - 1;
-                        Refresh();
-                    }
-                }
-                else
-                {
-                    var col = _columns[_selectedColumn];
-                    if (digit <= col.Cards.Count)
-                    {
-                        BuyCard(col.Cards[digit - 1].Type);
-                    }
-                }
+                if (digit <= _categories.Count) SelectCategory(digit - 1, true);
+                return;
             }
+
+            var cards = _categories[_categoryIndex].Cards;
+            if (digit <= cards.Count && cards[digit - 1].Button.interactable)
+                BuyCard(cards[digit - 1].Type);
         }
 
         private static int ReadPressedDigit1To6(Keyboard kb)
@@ -266,10 +238,7 @@ namespace ProgressiveSample
             if (IsOpen)
                 Hide();
             else
-            {
-                Setup();
                 Show();
-            }
         }
 
         public void Show()
@@ -280,9 +249,9 @@ namespace ProgressiveSample
             HideLegacyShopVisuals();
 
             _openedFrame = Time.frameCount;
-            _selectedColumn = -1;
             _tacticalRoot.SetActive(true);
             _tacticalRoot.transform.SetAsLastSibling();
+            if (MissionMapUI.IsOpen) MissionMapUI.Instance.Hide();
 
             if (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen)
                 ResearchAndPrestigeUI.Instance.Hide();
@@ -294,18 +263,15 @@ namespace ProgressiveSample
             if (InputManager.Instance != null)
                 InputManager.Instance.EnableMenuControls();
 
-            Refresh();
+            SelectCategory(0, false);
         }
 
         public void Hide()
         {
             HideLegacyShopVisuals();
             if (_tacticalRoot) _tacticalRoot.SetActive(false);
-            _selectedColumn = -1;
 
-            bool otherModalOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                                  (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
-            if (!otherModalOpen && InputManager.Instance != null)
+            if (!WorkshopUI.MenuOpen && InputManager.Instance != null)
                 InputManager.Instance.EnableGameControls();
         }
 
@@ -315,30 +281,16 @@ namespace ProgressiveSample
                 _winPanel.SetActive(false);
         }
 
-        public void CycleBuyMultiplier()
-        {
-            CurrentBuyMultiplier = CurrentBuyMultiplier switch
-            {
-                1 => 5,
-                5 => 10,
-                10 => 100,
-                _ => 1
-            };
-
-            UpdateBuyMultLabel();
-            Refresh();
-        }
-
-        private void UpdateBuyMultLabel()
-        {
-            if (_buyMultLabel != null)
-                _buyMultLabel.text = CurrentBuyMultiplier >= 100 ? "[Q] MAX" : $"[Q] x{CurrentBuyMultiplier}";
-        }
-
         private void BuyCard(UpgradeType type)
         {
             if (_upgrades == null) return;
-            _upgrades.TryPurchaseUpgrade(type, CurrentBuyMultiplier);
+            int before = _upgrades.GetLevel(type);
+            _upgrades.TryPurchaseUpgrade(type);
+            if (_upgrades.GetLevel(type) > before)
+            {
+                foreach (var card in _categories[_categoryIndex].Cards)
+                    if (card.Type == type) card.Illustration.Purchased();
+            }
             Refresh();
         }
 
@@ -353,276 +305,181 @@ namespace ProgressiveSample
                 targetCanvas = FindFirstObjectByType<Canvas>();
             if (targetCanvas == null) return;
 
-            var anyTmp = targetCanvas.GetComponentInChildren<TMP_Text>(true);
-            if (anyTmp != null) _font = anyTmp.font;
-
-            // Fullscreen dark tactical glass backdrop
             _tacticalRoot = new GameObject("CS_TacticalBuyMenu", typeof(RectTransform), typeof(Image));
             _tacticalRoot.transform.SetParent(targetCanvas.transform, false);
             Stretch(_tacticalRoot.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
-            _tacticalRoot.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.08f, 0.78f);
+            _tacticalRoot.GetComponent<Image>().color = new Color(.055f, .075f, .065f, .72f);
+            var win = CreateWindow(_tacticalRoot.transform, Page.Shop, Hide, out var header);
 
-            // Main CS2-style container (1220 x 650)
-            var win = CreateBox(_tacticalRoot.transform, "Window",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(1220f, 650f),
-                new Color(0.065f, 0.082f, 0.115f, 0.97f));
+            _walletText = CreateText(header.transform, "Wallet", "0 Cr", 16f, TextAlignmentOptions.Right);
+            SetRect(_walletText.rectTransform, Vector2.zero, Vector2.one, new Vector2(555f, 0f), new Vector2(-60f, 0f));
 
-            // Crisp 3px CS amber top accent bar
-            var accentTop = CreateBox(win.transform, "TopAccent",
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                Vector2.zero, new Vector2(0f, 3f),
-                new Color(0.96f, 0.65f, 0.14f, 1f));
-            accentTop.GetComponent<Image>().raycastTarget = false;
+            var sidebar = CreateBox(win.transform, "Categories", Vector2.zero, Vector2.up, Vector2.zero,
+                Vector2.zero, Vector2.zero, WorkshopUI.Panel);
+            SetRect((RectTransform)sidebar.transform, Vector2.zero, Vector2.up, new Vector2(16f, 44f), new Vector2(322f, -72f));
+            WorkshopUI.Round(sidebar.GetComponent<Image>());
+            var mural = new GameObject("Planșa atelierului", typeof(RectTransform), typeof(RawImage));
+            mural.transform.SetParent(sidebar.transform, false);
+            _cabinet = mural.GetComponent<RawImage>();
+            _cabinet.texture = Resources.Load<Texture2D>("WorkshopCabinets");
+            _cabinet.raycastTarget = false;
+            SetRect(_cabinet.rectTransform, Vector2.up, Vector2.one, new Vector2(8f, -153f), new Vector2(-8f, -8f));
 
-            // Header bar (58px)
-            var header = CreateBox(win.transform, "Header",
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -3f), new Vector2(0f, 56f),
-                new Color(0.085f, 0.108f, 0.150f, 1f));
-
-            // Tab 1: MAGAZIN (Active)
-            var tabShop = CreateBox(header.transform, "TabShop",
-                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                new Vector2(16f, 0f), new Vector2(158f, 0f),
-                new Color(0.14f, 0.17f, 0.23f, 1f));
-            var tabShopTxt = CreateText(tabShop.transform, "Label", "MAGAZIN  [TAB]", 14.5f, TextAlignmentOptions.Center);
-            tabShopTxt.color = new Color(0.98f, 0.78f, 0.25f);
-            Stretch(tabShopTxt.rectTransform, 0f, 0f, 0f, 0f);
-            var tabShopBar = CreateBox(tabShop.transform, "ActiveBar",
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, new Vector2(0f, 3f),
-                new Color(0.96f, 0.65f, 0.14f, 1f));
-            tabShopBar.GetComponent<Image>().raycastTarget = false;
-
-            // Tab 2: LABORATOR [R] (Instant Switch)
-            var tabLabBtn = CreateButton(header.transform, "TabLabBtn", "LABORATOR  [R]",
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(180f, 0f), new Vector2(162f, 44f),
-                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabLabTxt);
-            tabLabTxt.color = new Color(0.68f, 0.78f, 0.90f);
-            tabLabTxt.fontSize = 14f;
-            tabLabBtn.onClick.AddListener(() =>
-            {
-                if (ResearchAndPrestigeUI.Instance != null)
-                    ResearchAndPrestigeUI.Instance.Show();
-            });
-
-            // Tab 3: SETĂRI [O] (Instant Switch)
-            var tabSetBtn = CreateButton(header.transform, "TabSettingsBtn", "SETĂRI  [O]",
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(348f, 0f), new Vector2(132f, 44f),
-                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text tabSetTxt);
-            tabSetTxt.color = new Color(0.68f, 0.78f, 0.90f);
-            tabSetTxt.fontSize = 14f;
-            tabSetBtn.onClick.AddListener(() =>
-            {
-                if (SettingsModalUI.Instance != null)
-                    SettingsModalUI.Instance.Show();
-            });
-
-            // Center Wallet Chip
-            _walletText = CreateText(header.transform, "Wallet", "0 Cr  •  0 JC", 16f, TextAlignmentOptions.Center);
-            var wRt = _walletText.rectTransform;
-            wRt.anchorMin = new Vector2(0.41f, 0f);
-            wRt.anchorMax = new Vector2(0.81f, 1f);
-            wRt.offsetMin = Vector2.zero;
-            wRt.offsetMax = Vector2.zero;
-
-            // Right: Buy Multiplier Button [Q]
-            var multBtn = CreateButton(header.transform, "BuyMultBtn", "[Q] x1",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-64f, 0f), new Vector2(116f, 38f),
-                new Color(0.15f, 0.36f, 0.56f, 1f), out _buyMultLabel);
-            multBtn.onClick.AddListener(CycleBuyMultiplier);
-            UpdateBuyMultLabel();
-
-            // Right: Close [X]
-            var closeBtn = CreateButton(header.transform, "CloseBtn", "X",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-14f, 0f), new Vector2(38f, 38f),
-                new Color(0.68f, 0.20f, 0.22f, 1f), out _);
-            closeBtn.onClick.AddListener(Hide);
-
-            // 4 CS2 Columns Container
-            var gridRoot = new GameObject("ColumnsRoot", typeof(RectTransform));
-            gridRoot.transform.SetParent(win.transform, false);
-            Stretch(gridRoot.GetComponent<RectTransform>(), 16f, 44f, -16f, -72f);
-
-            _columns.Clear();
-            _allCards.Clear();
-
-            float colGap = 12f;
-            float totalWidth = 1220f - 32f;
-            float colWidth = (totalWidth - colGap * (Categories.Length - 1)) / Categories.Length;
-
+            var categoryIcons = Resources.Load<Texture2D>("WorkshopCategories");
             for (int c = 0; c < Categories.Length; c++)
-            {
-                var spec = Categories[c];
-                float xPos = c * (colWidth + colGap);
+                BuildCategory(sidebar.transform, win.transform, c, categoryIcons);
 
-                var colGo = CreateBox(gridRoot.transform, $"Col_{c + 1}",
-                    new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                    new Vector2(xPos, 0f), new Vector2(colWidth, 0f),
-                    new Color(0.088f, 0.110f, 0.152f, 0.94f));
-
-                var colAccent = CreateBox(colGo.transform, "Accent",
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    Vector2.zero, new Vector2(0f, 3f), spec.Accent);
-                colAccent.GetComponent<Image>().raycastTarget = false;
-
-                var colHeader = CreateBox(colGo.transform, "ColHeader",
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                    new Vector2(0f, -3f), new Vector2(0f, 36f),
-                    new Color(0.11f, 0.14f, 0.20f, 0.95f));
-
-                var colTitle = CreateText(colHeader.transform, "Title", spec.Title, 14.5f, TextAlignmentOptions.Left);
-                colTitle.color = spec.Accent;
-                Stretch(colTitle.rectTransform, 12f, 0f, -10f, 0f);
-
-                var colUi = new ColumnUI
-                {
-                    Index = c,
-                    Title = spec.Title,
-                    Accent = spec.Accent,
-                    HeaderBg = colHeader.GetComponent<Image>(),
-                    TopAccent = colAccent.GetComponent<Image>()
-                };
-
-                float cardHeight = 72f;
-                float cardGap = 7f;
-                float topStart = -46f;
-
-                for (int i = 0; i < spec.Items.Length; i++)
-                {
-                    var item = spec.Items[i];
-                    float yPos = topStart - i * (cardHeight + cardGap);
-
-                    var cardGo = CreateBox(colGo.transform, $"Card_{item.Type}",
-                        new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                        new Vector2(0f, yPos), new Vector2(-16f, cardHeight),
-                        new Color(0.12f, 0.15f, 0.21f, 0.98f));
-
-                    var btn = cardGo.AddComponent<Button>();
-                    var colors = btn.colors;
-                    colors.highlightedColor = new Color(1.12f, 1.12f, 1.16f, 1f);
-                    colors.pressedColor = new Color(0.88f, 0.90f, 0.95f, 1f);
-                    colors.disabledColor = new Color(0.75f, 0.78f, 0.82f, 0.85f);
-                    btn.colors = colors;
-
-                    UpgradeType capturedType = item.Type;
-                    btn.onClick.AddListener(() => BuyCard(capturedType));
-
-                    // Keycap badge [1..6] on the left
-                    var keyBg = CreateBox(cardGo.transform, "KeyBadge",
-                        new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                        new Vector2(8f, 0f), new Vector2(24f, 24f),
-                        new Color(0.17f, 0.21f, 0.29f, 1f));
-                    keyBg.GetComponent<Image>().raycastTarget = false;
-                    var keyTxt = CreateText(keyBg.transform, "KeyNum", (i + 1).ToString(), 12.5f, TextAlignmentOptions.Center);
-                    keyTxt.color = new Color(0.74f, 0.82f, 0.92f);
-                    Stretch(keyTxt.rectTransform, 0f, 0f, 0f, 0f);
-
-                    // Top row: Short Title + Level Badge
-                    var titleTxt = CreateText(cardGo.transform, "Title", item.ShortTitle, 13.5f, TextAlignmentOptions.Left);
-                    SetRect(titleTxt.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.72f, 1f), new Vector2(38f, 0f), new Vector2(-4f, -6f));
-
-                    var lvlTxt = CreateText(cardGo.transform, "Level", "LV 0", 11.5f, TextAlignmentOptions.Right);
-                    lvlTxt.color = new Color(0.62f, 0.72f, 0.84f);
-                    SetRect(lvlTxt.rectTransform, new Vector2(0.70f, 0.52f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(-10f, -6f));
-
-                    // Bottom row: Stat change + Price Chip
-                    var statTxt = CreateText(cardGo.transform, "Stat", "5 → 8", 12.5f, TextAlignmentOptions.Left);
-                    statTxt.fontStyle = FontStyles.Normal;
-                    statTxt.color = new Color(0.80f, 0.88f, 0.96f);
-                    SetRect(statTxt.rectTransform, new Vector2(0f, 0f), new Vector2(0.61f, 0.50f), new Vector2(38f, 7f), new Vector2(-4f, 0f));
-
-                    var priceChip = CreateBox(cardGo.transform, "PriceChip",
-                        new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                        new Vector2(-8f, 8f), new Vector2(96f, 26f),
-                        new Color(0.11f, 0.48f, 0.28f, 1f));
-                    priceChip.GetComponent<Image>().raycastTarget = false;
-                    var priceTxt = CreateText(priceChip.transform, "Price", "12 Cr", 13f, TextAlignmentOptions.Center);
-                    Stretch(priceTxt.rectTransform, 4f, 0f, -4f, 0f);
-
-                    var cardUi = new CardUI
-                    {
-                        ColumnIndex = c,
-                        SlotNumber = i + 1,
-                        Type = item.Type,
-                        ShortTitle = item.ShortTitle,
-                        Button = btn,
-                        BgImage = cardGo.GetComponent<Image>(),
-                        KeyBadgeBg = keyBg.GetComponent<Image>(),
-                        KeyBadgeText = keyTxt,
-                        TitleText = titleTxt,
-                        LevelText = lvlTxt,
-                        StatText = statTxt,
-                        PriceBg = priceChip.GetComponent<Image>(),
-                        PriceText = priceTxt
-                    };
-
-                    colUi.Cards.Add(cardUi);
-                    _allCards.Add(cardUi);
-                }
-
-                _columns.Add(colUi);
-            }
-
-            // Bottom Footer Strip (32px)
             var footer = CreateBox(win.transform, "Footer",
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
                 Vector2.zero, new Vector2(0f, 34f),
-                new Color(0.05f, 0.065f, 0.095f, 1f));
+                WorkshopUI.Ink);
 
             _footerHintText = CreateText(footer.transform, "Hint",
-                "[CLICK] Cumpără   •   [1-4] Categorie → [1-6] Buy rapid   •   [Q] Multiplicator   •   [R] Laborator   •   [ESC] Închide",
-                12.5f, TextAlignmentOptions.Center);
+                "Clic pentru cumpărare   ·   Tastele 1–4 aleg categoria",
+                14f, TextAlignmentOptions.Center);
             _footerHintText.fontStyle = FontStyles.Normal;
-            _footerHintText.color = new Color(0.66f, 0.75f, 0.86f);
+            _footerHintText.color = WorkshopUI.Muted;
             Stretch(_footerHintText.rectTransform, 12f, 0f, -12f, 0f);
 
             _tacticalRoot.SetActive(false);
         }
 
+        private void BuildCategory(Transform sidebar, Transform window, int index, Texture2D icons)
+        {
+            var spec = Categories[index];
+            var tab = CreateBox(sidebar, $"Category_{index + 1}", Vector2.up, Vector2.one, new Vector2(.5f, 1f),
+                new Vector2(0f, -174f - index * 84f), new Vector2(-20f, 72f), WorkshopUI.Raised);
+            var tabImage = tab.GetComponent<Image>();
+            WorkshopUI.Round(tabImage);
+            var tabButton = tab.AddComponent<Button>();
+            tabButton.onClick.AddListener(() => SelectCategory(index, true));
+
+            if (icons)
+            {
+                var art = new GameObject("Icon", typeof(RectTransform), typeof(RawImage));
+                art.transform.SetParent(tab.transform, false);
+                var icon = art.GetComponent<RawImage>();
+                icon.texture = icons;
+                float tileWidth = (float)icons.height / icons.width;
+                icon.uvRect = new Rect(index * tileWidth, 0f, tileWidth, 1f);
+                icon.raycastTarget = false;
+                SetRect(icon.rectTransform, new Vector2(0f, .5f), new Vector2(0f, .5f),
+                    new Vector2(6f, -23f), new Vector2(52f, 23f));
+            }
+            var number = CreateText(tab.transform, "Shortcut", (index + 1).ToString(), 15f, TextAlignmentOptions.Right);
+            SetRect(number.rectTransform, Vector2.right, Vector2.one, new Vector2(-26f, 0f), new Vector2(-10f, 0f));
+            var title = CreateText(tab.transform, "Label", spec.Title, 20f, TextAlignmentOptions.Left);
+            Stretch(title.rectTransform, icons ? 60f : 14f, 0f, -28f, 0f);
+
+            var group = CreateBox(window, $"Upgrades_{index + 1}", Vector2.zero, Vector2.one, new Vector2(.5f, .5f),
+                Vector2.zero, Vector2.zero, WorkshopUI.Panel);
+            SetRect((RectTransform)group.transform, Vector2.zero, Vector2.one, new Vector2(334f, 44f), new Vector2(-16f, -72f));
+            WorkshopUI.Round(group.GetComponent<Image>());
+
+            var groupTitle = CreateText(group.transform, "Title", spec.Title, 22f, TextAlignmentOptions.Left);
+            groupTitle.fontStyle = FontStyles.Bold;
+            groupTitle.color = spec.Accent;
+            SetRect(groupTitle.rectTransform, Vector2.up, Vector2.one, new Vector2(22f, -45f), new Vector2(-150f, -5f));
+
+            var category = new CategoryUI { Tab = tabImage, Title = title, Key = number, Group = group };
+            int firstTile = index switch { 0 => 0, 1 => 6, 2 => 9, _ => 13 };
+            for (int i = 0; i < spec.Items.Length; i++)
+                category.Cards.Add(BuildCard(group.transform, spec.Items[i], i, firstTile + i));
+            _categories.Add(category);
+            group.SetActive(false);
+        }
+
+        private CardUI BuildCard(Transform parent, (UpgradeType Type, string ShortTitle) item, int index, int tile)
+        {
+            int column = index % 2;
+            float top = -54f - index / 2 * 156f;
+            var row = CreateBox(parent, $"Card_{item.Type}", Vector2.up, Vector2.one, Vector2.up,
+                Vector2.zero, Vector2.zero, WorkshopUI.Raised);
+            SetRect((RectTransform)row.transform, new Vector2(column * .5f, 1f), new Vector2((column + 1) * .5f, 1f),
+                new Vector2(column == 0 ? 12 : 5, top - 145), new Vector2(column == 0 ? -5 : -12, top));
+            WorkshopUI.Round(row.GetComponent<Image>());
+            var button = row.AddComponent<Button>();
+            button.onClick.AddListener(() => BuyCard(item.Type));
+
+            var icon = WorkshopPartIcon.Add(row.transform, tile, new Vector2(46f, -45f), 72);
+            var key = CreateBox(row.transform, "KeyBadge", Vector2.one, Vector2.one, Vector2.one,
+                new Vector2(-9f, -8f), new Vector2(23f, 22f), WorkshopUI.Panel);
+            var keyImage = key.GetComponent<Image>();
+            WorkshopUI.Round(keyImage);
+            keyImage.raycastTarget = false;
+            var keyNumber = CreateText(key.transform, "KeyNum", (index + 1).ToString(), 14f, TextAlignmentOptions.Center);
+            Stretch(keyNumber.rectTransform, 0f, 0f, 0f, 0f);
+
+            var title = CreateText(row.transform, "Title", item.ShortTitle, 20f, TextAlignmentOptions.Left);
+            title.fontStyle = FontStyles.Bold;
+            SetRect(title.rectTransform, Vector2.up, Vector2.one, new Vector2(96f, -45f), new Vector2(-39f, -8f));
+            var level = CreateText(row.transform, "Level", "", 14f, TextAlignmentOptions.Left);
+            level.color = WorkshopUI.Muted;
+            SetRect(level.rectTransform, Vector2.up, Vector2.one, new Vector2(96f, -73f), new Vector2(-12f, -44f));
+            var effect = CreateText(row.transform, "Stat", "", 17f, TextAlignmentOptions.Left);
+            effect.color = WorkshopUI.Cream;
+            SetRect(effect.rectTransform, Vector2.zero, Vector2.right, new Vector2(13f, 6f), new Vector2(-121f, 63f));
+            effect.enableAutoSizing = true;
+            effect.fontSizeMin = 14f;
+            effect.fontSizeMax = 17f;
+
+            var right = Vector2.right;
+            var price = CreateBox(row.transform, "PriceChip", right, right, right,
+                new Vector2(-11f, 16f), new Vector2(105f, 35f), WorkshopUI.Panel);
+            var priceImage = price.GetComponent<Image>();
+            WorkshopUI.Round(priceImage);
+            priceImage.raycastTarget = false;
+            var mapButton = price.AddComponent<Button>();
+            mapButton.transition = Selectable.Transition.None;
+            mapButton.onClick.AddListener(() => MissionMapUI.Instance?.Show());
+            mapButton.enabled = false;
+            var amount = CreateText(price.transform, "Price", "", 16f, TextAlignmentOptions.Center);
+            amount.fontStyle = FontStyles.Bold;
+            amount.enableAutoSizing = true;
+            amount.fontSizeMin = 12f;
+            amount.fontSizeMax = 16f;
+            Stretch(amount.rectTransform, 4f, 0f, -4f, 0f);
+
+            return new CardUI { Type = item.Type, ShortTitle = item.ShortTitle, Button = button, KeyBadgeBg = keyImage,
+                TitleText = title, LevelText = level, StatText = effect, PriceBg = priceImage, PriceText = amount,
+                MapButton = mapButton, Illustration = icon };
+        }
+
+        private void SelectCategory(int index, bool itemShortcuts)
+        {
+            _categoryIndex = index;
+            _itemShortcuts = itemShortcuts;
+            var current = _categories[index];
+            _cabinet.uvRect = new Rect((index % 2) * .5f, (1 - index / 2) * .5f, .5f, .5f);
+
+            for (int c = 0; c < _categories.Count; c++)
+            {
+                var category = _categories[c];
+                bool active = c == index;
+                category.Group.SetActive(active);
+                category.Tab.color = active ? WorkshopUI.Honey : WorkshopUI.Raised;
+                category.Title.color = active ? WorkshopUI.Ink : WorkshopUI.Cream;
+                category.Title.fontStyle = active ? FontStyles.Bold : FontStyles.Normal;
+                category.Key.color = active ? WorkshopUI.Ink : Categories[c].Accent;
+            }
+            foreach (var card in current.Cards)
+                card.KeyBadgeBg.gameObject.SetActive(itemShortcuts);
+            _footerHintText.text = itemShortcuts
+                ? $"Tastele 1–{current.Cards.Count} cumpără   ·   0 revine la categorii"
+                : "Clic pentru cumpărare   ·   Tastele 1–4 aleg categoria";
+            Refresh();
+        }
+
         private void Refresh()
         {
-            if (!IsOpen || _upgrades == null) return;
-
+            if (!IsOpen || _upgrades == null || _categories.Count == 0) return;
             _dronePurchaseLock = _upgrades.GetExpeditionLock(UpgradeType.DroneCount);
-
+            _drillPurchaseLock = _upgrades.GetExpeditionLock(UpgradeType.PiercingTier);
             BigDouble credits = _upgrades.currentCredits;
-            var econ = EconomyManager.Instance;
-            if (_walletText != null)
-            {
-                long jc = econ != null ? econ.ResearchTokens : 0;
-                string acPart = econ != null && econ.CorporateShares > BigDouble.Zero
-                    ? $"  •  <color=#FFD166>{econ.CorporateShares.Format()} AC</color>"
-                    : "";
-                string fmPart = econ != null && econ.CoreShards > BigDouble.Zero
-                    ? $"  •  <color=#C084FC>{econ.CoreShards.Format()} FM</color>"
-                    : "";
-                _walletText.text = $"<color=#FBBF24>{credits.Format()} Cr</color>  •  <color=#38BDF8>{jc} JC</color>{acPart}{fmPart}";
-            }
-
-            // Highlight keyboard-selected column
-            for (int c = 0; c < _columns.Count; c++)
-            {
-                bool focused = (_selectedColumn == c);
-                _columns[c].HeaderBg.color = focused
-                    ? new Color(0.20f, 0.25f, 0.34f, 1f)
-                    : new Color(0.11f, 0.14f, 0.20f, 0.95f);
-            }
-
-            if (_footerHintText != null)
-            {
-                _footerHintText.text = _selectedColumn >= 0
-                    ? $"<color=#FBBF24>CATEGORIA {_selectedColumn + 1} SELECTATĂ</color>  —  Apasă [1-{_columns[_selectedColumn].Cards.Count}] pentru cumpărare rapidă  •  [0 / Backspace] Înapoi  •  [Q] Cantitate"
-                    : "[CLICK] Cumpără   •   [1-4] Categorie → [1-6] Buy rapid   •   [Q] Multiplicator   •   [R] Laborator   •   [ESC] Închide";
-            }
-
-            for (int i = 0; i < _allCards.Count; i++)
-                RefreshCard(_allCards[i], credits);
+            _walletText.text = $"{ExpeditionJournal.CreditAmount(credits.Floor())} Cr";
+            _walletText.color = WorkshopUI.Honey;
+            foreach (var card in _categories[_categoryIndex].Cards)
+                RefreshCard(card, credits);
         }
 
         private void RefreshCard(CardUI card, BigDouble credits)
@@ -634,115 +491,17 @@ namespace ProgressiveSample
                 return;
             }
 
-            bool colFocused = (_selectedColumn == card.ColumnIndex);
-            card.KeyBadgeBg.color = colFocused
-                ? new Color(0.96f, 0.65f, 0.14f, 1f)
-                : new Color(0.16f, 0.20f, 0.28f, 1f);
-            card.KeyBadgeText.color = colFocused
-                ? new Color(0.06f, 0.08f, 0.12f, 1f)
-                : new Color(0.70f, 0.78f, 0.88f, 1f);
-
-            int level = _upgrades.GetLevel(card.Type);
-            bool maxed = _upgrades.IsMaxed(def);
-            bool repairing = _upgrades.IsDroneRepair(card.Type);
-
-            card.LevelText.text = def.maxLevel > 0 ? $"LV {level}/{def.maxLevel}" : $"LV {level}";
-            card.TitleText.text = repairing ? "REPARĂ DRONA" : card.ShortTitle;
-            string locked = _upgrades.GetExpeditionLock(card.Type);
-            if (locked != null)
-            {
-                card.StatText.text = locked;
-                card.PriceText.text = "BLOCAT";
-                card.PriceText.color = new Color(0.95f, 0.84f, 0.66f);
-                card.PriceBg.color = new Color(0.27f, 0.22f, 0.17f);
-                card.BgImage.color = new Color(0.11f, 0.13f, 0.17f, 0.92f);
-                card.Button.interactable = false;
-                return;
-            }
-
-            float current = def.GetStatValue(level);
-            if (maxed)
-            {
-                card.StatText.text = FormatCompactStat(card.Type, current);
-                card.PriceText.text = "MAX";
-                card.PriceBg.color = new Color(0.62f, 0.48f, 0.12f, 1f);
-                card.BgImage.color = new Color(0.10f, 0.15f, 0.14f, 0.88f);
-                card.Button.interactable = false;
-                return;
-            }
-
-            int targetCount = repairing ? 1 : CurrentBuyMultiplier;
-            int maxLvl = def.maxLevel > 0 ? def.maxLevel : level + targetCount;
-            int maxDesired = Mathf.Min(targetCount, Mathf.Max(1, maxLvl - level));
-
-            int previewLevels = 1;
-            BigDouble previewCost = def.GetCostBig(level);
-            bool affordable = credits >= previewCost;
-
-            if (maxDesired > 1 && affordable)
-            {
-                BigDouble running = previewCost;
-                for (int step = 1; step < maxDesired; step++)
-                {
-                    if (_upgrades.GetExpeditionLock(card.Type, level + step) != null) break;
-                    BigDouble nextStepCost = def.GetCostBig(level + step);
-                    if (credits < running + nextStepCost)
-                        break;
-                    running += nextStepCost;
-                    previewLevels++;
-                }
-                previewCost = running;
-            }
-
-            float nextVal = def.GetStatValue(level + previewLevels);
-            string plusTag = previewLevels > 1 ? $" <color=#38BDF8>+{previewLevels}</color>" : "";
-            string starTag = (def.grantMilestoneEvery10 && ((level / 10) < ((level + previewLevels) / 10))) ? " <color=#FBBF24>★</color>" : "";
-
-            card.StatText.text = repairing ? "Șasiu recuperat" :
-                $"{FormatCompactStat(card.Type, current)} → {FormatCompactStat(card.Type, nextVal)}{plusTag}{starTag}";
-            card.PriceText.text = $"{previewCost.Format()} Cr";
-            card.PriceBg.color = affordable ? new Color(0.10f, 0.52f, 0.28f, 1f) : new Color(0.20f, 0.24f, 0.31f, 1f);
-            card.PriceText.color = affordable ? Color.white : new Color(0.62f, 0.68f, 0.76f, 1f);
-            card.BgImage.color = affordable
-                ? new Color(0.13f, 0.17f, 0.24f, 0.98f)
-                : new Color(0.095f, 0.115f, 0.155f, 0.72f);
-            card.Button.interactable = affordable;
-        }
-
-        private static string FormatCompactStat(UpgradeType type, float value)
-        {
-            switch (type)
-            {
-                case UpgradeType.PiercingTier:
-                {
-                    int tier = Mathf.Clamp(Mathf.RoundToInt(value), 1, BiomeRingCatalog.RingCount);
-                    var res = ResourceCatalog.Get(BiomeRingCatalog.GetByIndex(tier - 1).ResourceType);
-                    return $"T{tier} {res.ShortNameRO}";
-                }
-                case UpgradeType.DroneRingReach:
-                {
-                    int reach = Mathf.Clamp(Mathf.RoundToInt(value), 1, BiomeRingCatalog.RingCount);
-                    return $"Inel {reach}";
-                }
-                case UpgradeType.DroneCount:
-                case UpgradeType.FieldRelayCount:
-                    return $"{Mathf.RoundToInt(value)}";
-                case UpgradeType.ShredValue:
-                case UpgradeType.DroneSpeed:
-                case UpgradeType.VacuumForce:
-                    return $"x{value:F2}";
-                case UpgradeType.ShredderRpm:
-                    return $"{Mathf.RoundToInt(value)}";
-                case UpgradeType.VacuumRange:
-                case UpgradeType.ShockwaveRadius:
-                    return $"{value:F1}m";
-                default:
-                    if (value >= 1000f)
-                        return new BigDouble(value).Format();
-                    return Mathf.Abs(value - Mathf.Round(value)) < 0.05f
-                        ? Mathf.RoundToInt(value).ToString()
-                        : value.ToString("F1");
-            }
+            var offer = WorkshopOffer.Read(_upgrades, def, credits);
+            card.TitleText.text = _upgrades.IsDroneRepair(card.Type) ? "Repară drona" : card.ShortTitle;
+            card.LevelText.text = offer.Level;
+            card.StatText.text = offer.Effect;
+            card.PriceText.text = offer.Price;
+            card.Button.interactable = offer.CanBuy;
+            card.MapButton.enabled = offer.HasMission && MissionMapUI.Instance != null;
+            card.PriceBg.raycastTarget = card.MapButton.enabled;
+            card.PriceBg.color = offer.CanBuy ? WorkshopUI.Honey : WorkshopUI.Panel;
+            card.PriceText.color = offer.CanBuy ? WorkshopUI.Ink :
+                offer.HasMission || _upgrades.IsMaxed(def) ? WorkshopUI.Mint : WorkshopUI.Muted;
         }
 
         private void Unsubscribe()
@@ -751,58 +510,5 @@ namespace ProgressiveSample
                 _upgrades.onUpgradesChanged -= Refresh;
         }
 
-        private GameObject CreateBox(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color bg)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.pivot = pivot;
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            go.GetComponent<Image>().color = bg;
-            return go;
-        }
-
-        private Button CreateButton(Transform parent, string name, string label, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color bg, out TMP_Text labelTxt)
-        {
-            var go = CreateBox(parent, name, aMin, aMax, pivot, pos, size, bg);
-            var btn = go.AddComponent<Button>();
-            labelTxt = CreateText(go.transform, "Label", label, 14.5f, TextAlignmentOptions.Center);
-            Stretch(labelTxt.rectTransform, 6f, 2f, -6f, -2f);
-            return btn;
-        }
-
-        private TMP_Text CreateText(Transform parent, string name, string content, float fontSize, TextAlignmentOptions align)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            var tmp = go.GetComponent<TextMeshProUGUI>();
-            if (_font != null) tmp.font = _font;
-            tmp.text = content;
-            tmp.fontSize = fontSize;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.alignment = align;
-            tmp.color = Color.white;
-            tmp.raycastTarget = false;
-            return tmp;
-        }
-
-        private static void Stretch(RectTransform rt, float left, float bottom, float right, float top)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(left, bottom);
-            rt.offsetMax = new Vector2(right, top);
-        }
-
-        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 offsetMin, Vector2 offsetMax)
-        {
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.offsetMin = offsetMin;
-            rt.offsetMax = offsetMax;
-        }
     }
 }

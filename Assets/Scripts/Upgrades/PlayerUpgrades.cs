@@ -17,19 +17,28 @@ namespace ProgressiveSample
         private bool _subscribedToBase;
         private EconomyManager _subscribedEconomy;
 
+        private const int StartingBagSlots = 20;
+        private const int StartingSiloCapacity = 72;
+        public const int SiloCapacityPerBagSlot = 16;
+
         // Player Harvesting & Movement Stats
         public static float Damage { get; private set; } = 5f;
         public static float DashDistance { get; private set; } = 20f;
         public static float MoveSpeed { get; private set; } = 8f;
-        public static float InventorySpace { get; private set; } = 8f;
+        public static float InventorySpace { get; private set; } = StartingBagSlots;
+        public static int BackpackSlotCount => (int)Math.Min(int.MaxValue, Math.Round(InventorySpace));
         public static float WoodPerTree { get; private set; } = 2f;
+        public static int ResourceNodesPerDash { get; private set; } = 1;
+        internal static int NodesAtShockwaveLevel(int level) => level >= 5 ? 3 : level >= 1 ? 2 : 1;
         public static float VacuumRange { get; private set; } = 8f;
         public static float VacuumForceMultiplier { get; private set; } = 1f;
         public static int PiercingTier { get; private set; } = 1;
 
         // Mega-Shredder & Silo Stats
         public static float ShredderRpm { get; private set; } = 60f;
-        public static float SiloCapacity { get; private set; } = 30f;
+        public static float SiloCapacity { get; private set; } = StartingSiloCapacity;
+        public static int SiloBagSlots => (int)Math.Min(int.MaxValue,
+            Math.Floor(Math.Max(0d, SiloCapacity - StartingSiloCapacity) / SiloCapacityPerBagSlot));
         public static float ShredderBlades { get; private set; } = 1f;
         public static float ShredValueMultiplier { get; private set; } = 1f;
         public static float ShredCritChance { get; private set; } = 0.05f;
@@ -42,6 +51,7 @@ namespace ProgressiveSample
         public static int FieldRelayCount { get; private set; } = 0;
 
         public event Action onUpgradesChanged;
+        internal event Action UpgradePurchased;
 
         public IReadOnlyList<UpgradeDefinition> allDefinitions
         {
@@ -67,13 +77,14 @@ namespace ProgressiveSample
             Damage = 5f;
             DashDistance = 20f;
             MoveSpeed = 8f;
-            InventorySpace = 8f;
+            InventorySpace = StartingBagSlots;
             WoodPerTree = 2f;
+            ResourceNodesPerDash = 1;
             VacuumRange = 8f;
             VacuumForceMultiplier = 1f;
             PiercingTier = 1;
             ShredderRpm = 60f;
-            SiloCapacity = 30f;
+            SiloCapacity = StartingSiloCapacity;
             ShredderBlades = 1f;
             ShredValueMultiplier = 1f;
             ShredCritChance = 0.05f;
@@ -196,37 +207,37 @@ namespace ProgressiveSample
                 "Rază Aspirator (Vortex)",
                 UpgradeType.VacuumRange,
                 statBase: 8f, statMult: 1.4f, statPower: 1.0f,
-                costBase: 25f, costMult: 1.40f, maxLevel: 35, milestoneEvery10: false));
+                costBase: 90f, costMult: 1.52f, maxLevel: 35, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Forță Tracțiune Aspirator",
                 UpgradeType.VacuumForce,
                 statBase: 1.0f, statMult: 0.25f, statPower: 1.05f,
-                costBase: 35f, costMult: 1.45f, maxLevel: 30, milestoneEvery10: false));
+                costBase: 110f, costMult: 1.56f, maxLevel: 30, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Turație Tocător (RPM)",
                 UpgradeType.ShredderRpm,
                 statBase: 60f, statMult: 28f, statPower: 1.18f,
-                costBase: 18f, costMult: 1.38f));
+                costBase: 85f, costMult: 1.55f));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
-                "Capacitate Siloz Brut",
+                "Siloz · extinde și rucsacul",
                 UpgradeType.SiloCapacity,
-                statBase: 30f, statMult: 22f, statPower: 1.25f,
-                costBase: 22f, costMult: 1.36f));
+                statBase: StartingSiloCapacity, statMult: 30f, statPower: 1.25f,
+                costBase: 65f, costMult: 1.40f));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Lame Paralele Tocător",
                 UpgradeType.ShredderBlades,
                 statBase: 1f, statMult: 1f, statPower: 1.0f,
-                costBase: 180f, costMult: 3.4f, maxLevel: 7, milestoneEvery10: false));
+                costBase: 480f, costMult: 3.4f, maxLevel: 7, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Valoare & Crit Măcinare",
                 UpgradeType.ShredValue,
                 statBase: 1.0f, statMult: 0.35f, statPower: 1.15f,
-                costBase: 45f, costMult: 1.48f));
+                costBase: 150f, costMult: 1.65f));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Nivel Penetrare Inele",
@@ -238,13 +249,13 @@ namespace ProgressiveSample
                 "Flotă Drone Recoltoare",
                 UpgradeType.DroneCount,
                 statBase: 0f, statMult: 1f, statPower: 1.0f,
-                costBase: 120f, costMult: 2.35f, maxLevel: 12, milestoneEvery10: false));
+                costBase: ForestExpedition.DroneRepairCredits, costMult: 3f, maxLevel: 12, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Propulsie & Laser Drone",
                 UpgradeType.DroneSpeed,
-                statBase: 1.0f, statMult: 0.28f, statPower: 1.10f,
-                costBase: 160f, costMult: 1.50f, maxLevel: 30, milestoneEvery10: false));
+                statBase: 1.0f, statMult: 0.18f, statPower: 1.0f,
+                costBase: 360f, costMult: 1.70f, maxLevel: 30, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Radar Drone (Inele)",
@@ -256,7 +267,7 @@ namespace ProgressiveSample
                 "Undă de Șoc (Dash AoE)",
                 UpgradeType.ShockwaveRadius,
                 statBase: 0f, statMult: 1.4f, statPower: 1.0f,
-                costBase: 65f, costMult: 1.52f, maxLevel: 12, milestoneEvery10: false));
+                costBase: 280f, costMult: 1.75f, maxLevel: 12, milestoneEvery10: false));
 
             AddIfMissing(UpgradeDefinition.CreateRuntime(
                 "Relee Extracție Câmp [G]",
@@ -287,44 +298,46 @@ namespace ProgressiveSample
                 case UpgradeType.Damage:
                     def.title = "Forță Impact (Dash)";
                     def.statBase = 5f;
-                    def.statMult = 3.5f;
-                    def.statPower = 1.65f;
-                    def.costBase = 12f;
-                    def.costMult = 1.38f;
+                    def.statMult = .6f;
+                    def.statPower = 2f;
+                    def.costBase = 65f;
+                    def.costMult = 1.55f;
                     break;
                 case UpgradeType.DashDistance:
                     def.title = "Propulsie Dash";
                     def.statBase = 20f;
-                    def.statMult = 5.5f;
-                    def.statPower = 1.15f;
-                    def.costBase = 20f;
-                    def.costMult = 1.42f;
+                    def.statMult = 1.6f;
+                    def.statPower = .9f;
+                    def.costBase = 520f;
+                    def.costMult = 2.2f;
                     def.maxLevel = 30;
                     def.grantMilestoneEvery10 = false;
                     break;
                 case UpgradeType.MoveSpeed:
                     def.title = "Viteză Deplasare";
                     def.statBase = 8f;
-                    def.statMult = 1.6f;
-                    def.statPower = 1.12f;
-                    def.costBase = 16f;
-                    def.costMult = 1.38f;
+                    def.statMult = .9f;
+                    def.statPower = .85f;
+                    def.costBase = 105f;
+                    def.costMult = 1.72f;
                     def.maxLevel = 35;
                     def.grantMilestoneEvery10 = false;
                     break;
                 case UpgradeType.InventorySpace:
-                    def.title = "Capacitate Rucsac (Sloturi)";
-                    def.statBase = Mathf.Max(6f, def.statBase);
-                    def.costBase = 15f;
-                    def.costMult = 1.36f;
+                    def.title = "Extensii de rucsac";
+                    def.statBase = StartingBagSlots;
+                    def.statMult = 6f;
+                    def.statPower = 1f;
+                    def.costBase = 75f;
+                    def.costMult = 1.6f;
                     break;
                 case UpgradeType.WoodPerTree:
                     def.title = "Randament Recoltare (Cantitate)";
                     def.statBase = Mathf.Max(2f, def.statBase);
                     def.statMult = Mathf.Max(1.5f, def.statMult);
                     def.statPower = 1.15f;
-                    def.costBase = 24f;
-                    def.costMult = 1.42f;
+                    def.costBase = 95f;
+                    def.costMult = 1.55f;
                     break;
             }
         }
@@ -335,13 +348,14 @@ namespace ProgressiveSample
             Damage = Mathf.Max(1f, GetStatValue(UpgradeType.Damage));
             DashDistance = Mathf.Max(8f, GetStatValue(UpgradeType.DashDistance));
             MoveSpeed = Mathf.Max(5f, GetStatValue(UpgradeType.MoveSpeed));
-            InventorySpace = Mathf.Max(5f, GetStatValue(UpgradeType.InventorySpace));
+            // Inventory quotes include the silo shelves, including on the first frame after loading a save.
+            SiloCapacity = Mathf.Max(StartingSiloCapacity, GetStatValue(UpgradeType.SiloCapacity));
+            InventorySpace = Mathf.Max(StartingBagSlots, GetStatValue(UpgradeType.InventorySpace));
             WoodPerTree = Mathf.Max(1f, GetStatValue(UpgradeType.WoodPerTree));
 
             VacuumRange = Mathf.Max(8f, GetStatValue(UpgradeType.VacuumRange));
             VacuumForceMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.VacuumForce));
             ShredderRpm = Mathf.Max(60f, GetStatValue(UpgradeType.ShredderRpm));
-            SiloCapacity = Mathf.Max(30f, GetStatValue(UpgradeType.SiloCapacity));
             ShredderBlades = Mathf.Max(1f, GetStatValue(UpgradeType.ShredderBlades));
             ShredValueMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.ShredValue));
 
@@ -353,6 +367,7 @@ namespace ProgressiveSample
             DroneSpeedMultiplier = Mathf.Max(1f, GetStatValue(UpgradeType.DroneSpeed));
             DroneRingReach = Mathf.Clamp(1 + GetLevel(UpgradeType.DroneRingReach), 1, BiomeRingCatalog.RingCount);
             ShockwaveRadius = Mathf.Max(0f, GetStatValue(UpgradeType.ShockwaveRadius));
+            ResourceNodesPerDash = NodesAtShockwaveLevel(GetLevel(UpgradeType.ShockwaveRadius));
             FieldRelayCount = Mathf.Clamp(GetLevel(UpgradeType.FieldRelayCount), 0, 6);
         }
 
@@ -387,7 +402,8 @@ namespace ProgressiveSample
             if (ForestExpedition.Instance == null || !ForestExpedition.Instance.CopperUnlocked) return BigDouble.One;
             int threshold = type switch
             {
-                UpgradeType.Damage or UpgradeType.WoodPerTree or UpgradeType.InventorySpace => WorkshopCap(type, 3),
+                UpgradeType.Damage => 8,
+                UpgradeType.WoodPerTree => 5,
                 UpgradeType.ShockwaveRadius => 3,
                 _ => int.MaxValue
             };
@@ -395,17 +411,12 @@ namespace ProgressiveSample
             return 3d * BigDouble.Pow(1.18, Mathf.Min(level - threshold, 10));
         }
 
-        // Workshop tiers: expedition start, repaired drone, first root, second root.
+        // The expedition unlocks new machinery. Personal gear and the existing mill use credits alone.
         private static int WorkshopCap(UpgradeType type, int tier) => type switch
         {
-            UpgradeType.ShredderRpm => 2 + tier,
-            UpgradeType.ShredderBlades => tier == 3 && ForestExpedition.Instance != null &&
-                ForestExpedition.Instance.LoggingCampBuilt ? 2 : tier >= 2 ? 1 : 0,
+            UpgradeType.ShredderBlades => Mathf.Max(0, tier - 1),
             UpgradeType.DroneCount => Mathf.Max(1, tier),
             UpgradeType.DroneSpeed or UpgradeType.DroneRingReach => tier == 0 ? 0 : int.MaxValue,
-            UpgradeType.Damage => tier == 0 ? 3 : 2 + 2 * tier,
-            UpgradeType.WoodPerTree or UpgradeType.InventorySpace or UpgradeType.MoveSpeed => 2 + tier,
-            UpgradeType.ShredValue => Mathf.Max(2, 1 + tier),
             UpgradeType.WinGame => 0,
             _ => int.MaxValue
         };
@@ -418,17 +429,31 @@ namespace ProgressiveSample
             if (expedition == null) return null;
             if (type == UpgradeType.DroneCount && level == 0 && !expedition.CanRepairDrone)
             {
-                if (expedition.Stage != ForestStage.AtBase) return "Adu șasiul la bază";
-                return expedition.NeedsBiomass ? "Încarcă motorul" : "Vino la atelier";
+                if (expedition.Stage == ForestStage.Gather)
+                {
+                    var earned = EconomyManager.Instance?.TotalCreditsAllTime ?? BigDouble.Zero;
+                    int progress = Mathf.Min(ForestExpedition.SignalCredits, earned.Floor().ToIntSafe());
+                    return $"Du lemn la tocător · {progress}/{ForestExpedition.SignalCredits} Cr";
+                }
+                return expedition.Stage switch
+                {
+                    ForestStage.Wreck => "Eliberează epava din nord-est",
+                    ForestStage.Carrying => "Du șasiul la tocător [H]",
+                    _ when expedition.NeedsBiomass => $"Toacă biomasă · {expedition.BiomassProcessed}/{ForestExpedition.RepairFuel}",
+                    _ => "Mergi lângă tocător [H]"
+                };
             }
             if (type == UpgradeType.PiercingTier && !expedition.CopperUnlocked)
-                return "Doboară Colosul";
+                return "Doboară Arborele-Colos";
             if (type == UpgradeType.PiercingTier && CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked)
-                return "Deschide Monolitul de Cupru";
+                return "Deschide Monolitul de cupru";
             if (type == UpgradeType.PiercingTier && GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked)
-                return "Deschide Obeliscul Aurifer";
+                return "Deschide Obeliscul aurifer";
             if (type == UpgradeType.PiercingTier && CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked)
-                return "Învinge Hidra Prismatică";
+                return "Învinge Hidra prismatică";
+            if (type == UpgradeType.PiercingTier && level == BiomeRingCatalog.RingCount - 2 &&
+                CoreExpedition.Instance && !CoreExpedition.Instance.DrillMaterialsReady)
+                return CoreExpedition.Instance.MeteoriteProgress;
             if (!expedition.WorkshopLimited) return null;
             int tier = expedition.Stage < ForestStage.Repaired ? 0 : 1 + expedition.SeveredRoots;
             if (level < WorkshopCap(type, tier)) return null;
@@ -438,11 +463,11 @@ namespace ProgressiveSample
                 return next switch
                 {
                     1 => "Repară drona",
-                    2 => "Taie rădăcina 1",
-                    _ => "Taie rădăcina 2"
+                    2 => "Eliberează rădăcina dinspre apus",
+                    _ => "Eliberează rădăcina dinspre răsărit"
                 };
             }
-            return "Doboară Colosul";
+            return "Doboară Arborele-Colos";
         }
 
         public bool IsDroneRepair(UpgradeType type) =>
@@ -462,41 +487,26 @@ namespace ProgressiveSample
             onUpgradesChanged?.Invoke();
         }
 
-        public void TryPurchaseUpgrade(UpgradeType type, int count = 1)
+        public void TryPurchaseUpgrade(UpgradeType type)
         {
             var def = GetDefinition(type);
-            if (def == null) return;
+            if (IsMaxed(def) || GetExpeditionLock(type) != null) return;
 
-            int bought = 0;
+            int level = GetLevel(type);
             bool repairing = IsDroneRepair(type);
-            int maxIterations = repairing ? 1 : Mathf.Clamp(count, 1, 250);
+            BigDouble cost = def.GetCostBig(level);
+            bool paid = EconomyManager.Instance != null
+                ? EconomyManager.Instance.TrySpendCredits(cost)
+                : (_base != null && _base.TrySpendWood(cost.ToIntSafe()));
+            if (!paid) return;
 
-            for (int i = 0; i < maxIterations; i++)
-            {
-                if (IsMaxed(def) || GetExpeditionLock(type) != null) break;
-
-                int level = GetLevel(type);
-                BigDouble cost = def.GetCostBig(level);
-
-                bool paid = EconomyManager.Instance != null
-                    ? EconomyManager.Instance.TrySpendCredits(cost)
-                    : (_base != null && _base.TrySpendWood(cost.ToIntSafe()));
-
-                if (!paid) break;
-
-                _levels[type] = level + 1;
-                bought++;
-
-            }
-
-            if (bought > 0)
-            {
-                ProceduralAudioBank.PlayBuySuccess();
-                RefreshCache();
-                if (repairing)
-                    ForestExpedition.Instance.OnDronePurchased();
-                onUpgradesChanged?.Invoke();
-            }
+            _levels[type] = level + 1;
+            ProceduralAudioBank.PlayBuySuccess();
+            RefreshCache();
+            if (repairing)
+                ForestExpedition.Instance.OnDronePurchased();
+            onUpgradesChanged?.Invoke();
+            UpgradePurchased?.Invoke();
         }
 
         public void CollectSavedLevels(List<SavedNodeLevel> targetList)

@@ -10,15 +10,15 @@ namespace ProgressiveSample
         [SerializeField] private Transform _currentWoodFill;
         [SerializeField] private Transform _currentWoodParent;
 
-        private float _lastCreditsPunchTime = -10f;
+        private TMP_Text _compactCredits;
+        private BigDouble _credits;
 
         private void Awake()
         {
             InstanceHandler.RegisterInstance(this);
             if (_currentWoodFill)
                 _currentWoodFill.localScale = new Vector3(0, 1, 1);
-            if (_baseWoodCountText)
-                _baseWoodCountText.text = "0 Cr";
+            UpdateBaseCredits(BigDouble.Zero);
         }
 
         private void OnDestroy()
@@ -29,7 +29,7 @@ namespace ProgressiveSample
 
         public void UpdateProgressBar(float maxCapacityStep)
         {
-            if (!_currentWoodFill || !_currentWoodParent) return;
+            if (_compactCredits || !_currentWoodFill || !_currentWoodParent) return;
             _currentWoodFill.TweenScale(new Vector3(Mathf.Clamp01(maxCapacityStep), 1, 1), 0.25f);
             _currentWoodParent.TweenComplete();
             _currentWoodParent.TweenPunchScale(Vector3.one * 0.05f, 0.1f);
@@ -40,16 +40,22 @@ namespace ProgressiveSample
             UpdateBaseCredits(new BigDouble(count));
         }
 
+        public void UseCompactReadouts(TMP_Text credits)
+        {
+            if (!credits) return;
+            _compactCredits = credits;
+            if (_baseWoodCountText && _baseWoodCountText.transform.parent)
+                _baseWoodCountText.transform.parent.gameObject.SetActive(false);
+            if (_currentWoodParent)
+                _currentWoodParent.gameObject.SetActive(false);
+            UpdateBaseCredits(_credits);
+        }
+
         public void UpdateBaseCredits(BigDouble credits)
         {
-            if (!_baseWoodCountText) return;
-            _baseWoodCountText.text = $"{credits.Format()} Cr";
-            if (Time.unscaledTime - _lastCreditsPunchTime >= 0.22f)
-            {
-                _lastCreditsPunchTime = Time.unscaledTime;
-                _baseWoodCountText.transform.TweenComplete();
-                _baseWoodCountText.transform.TweenPunchScale(Vector3.one * 0.08f, 0.16f);
-            }
+            _credits = credits;
+            var readout = _compactCredits ? _compactCredits : _baseWoodCountText;
+            if (readout) readout.text = $"{credits.Format()} Cr";
         }
     }
 }

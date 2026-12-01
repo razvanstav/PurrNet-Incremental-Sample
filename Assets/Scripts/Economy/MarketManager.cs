@@ -6,8 +6,7 @@ namespace ProgressiveSample
 {
     /// <summary>
     /// Drives live galactic resource market waves (45s cycles):
-    /// picks a BOOM resource among unlocked rings (1.65x - 2.50x value) and gently fluctuates
-    /// other resources (0.85x - 1.30x) via EconomyManager.SetMarketMultiplier.
+    /// Picks a BOOM among resources the shredder can currently sell and varies the other sale prices.
     /// </summary>
     public class MarketManager : MonoBehaviour
     {
@@ -18,12 +17,13 @@ namespace ProgressiveSample
         private float _cycleTimer = CycleDurationSeconds;
         private ResourceType _boomResource = ResourceType.Wood;
         private float _boomMultiplier = 1.85f;
-        private int _lastUnlockedCount = 1;
-        private bool _initialized;
+        private int _saleableMask;
+        private readonly ResourceType[] _candidates = new ResourceType[ResourceCatalog.ResourceCount];
 
         public ResourceType CurrentBoomResource => _boomResource;
         public float CurrentBoomMultiplier => _boomMultiplier;
         public float SecondsUntilNextCycle => Mathf.Max(0f, _cycleTimer);
+        internal bool HasQuote(ResourceType type) => (_saleableMask & (1 << (int)type)) != 0;
 
         public event Action<ResourceType, float> OnMarketWaveChanged;
 
@@ -52,57 +52,56 @@ namespace ProgressiveSample
 
         private void Start()
         {
-            RollNextWave(notifyToast: false);
+            RollNextWave(ReadSaleableMask(), notifyToast: false);
         }
 
         private void Update()
         {
-            int unlockedNow = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
-            if (!_initialized)
+            int saleable = ReadSaleableMask();
+            if (saleable != _saleableMask)
             {
-                _lastUnlockedCount = unlockedNow;
-                RollNextWave(notifyToast: false);
-                return;
-            }
-
-            // Immediately refresh market when player unlocks a new Ring (or loads a save with higher PiercingTier)
-            if (unlockedNow != _lastUnlockedCount)
-            {
-                bool upgraded = unlockedNow > _lastUnlockedCount;
-                _lastUnlockedCount = unlockedNow;
-                RollNextWave(notifyToast: upgraded);
+                bool newListing = _saleableMask != 0 && (saleable & ~_saleableMask) != 0;
+                RollNextWave(saleable, notifyToast: newListing);
                 return;
             }
 
             _cycleTimer -= Time.deltaTime;
             if (_cycleTimer <= 0f)
             {
-                RollNextWave(notifyToast: true);
+                RollNextWave(saleable, notifyToast: true);
             }
         }
 
         public void ForceNextWave()
         {
-            RollNextWave(notifyToast: true);
+            RollNextWave(ReadSaleableMask(), notifyToast: true);
         }
 
-        private void RollNextWave(bool notifyToast)
+        private static int ReadSaleableMask()
+        {
+            int reach = Mathf.Min(PlayerUpgrades.PiercingTier, BiomeRingCatalog.AccessibleRing);
+            int mask = 1 << (int)ResourceType.Wood;
+            for (int i = 1; i < reach; i++)
+                if (!EconomyManager.BypassesSilo((ResourceType)i)) mask |= 1 << i;
+            return mask;
+        }
+
+        private void RollNextWave(int saleable, bool notifyToast)
         {
             var econ = EconomyManager.Instance;
             if (econ == null) return;
 
-            _initialized = true;
             _cycleTimer = CycleDurationSeconds;
-
-            int unlockedCount = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
-            _lastUnlockedCount = unlockedCount;
-
-            // Pick a booming resource among unlocked rings (avoid repeating if multiple rings are unlocked)
-            int chosenIdx = Random.Range(0, unlockedCount);
-            if (unlockedCount > 1 && chosenIdx == (int)_boomResource)
-                chosenIdx = (chosenIdx + Random.Range(1, unlockedCount)) % unlockedCount;
-
-            _boomResource = (ResourceType)chosenIdx;
+            bool hadWave = _saleableMask != 0;
+            _saleableMask = saleable;
+            int count = 0;
+            for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
+            {
+                var type = (ResourceType)i;
+                if (HasQuote(type) && (!hadWave || type != _boomResource))
+                    _candidates[count++] = type;
+            }
+            if (count > 0) _boomResource = _candidates[Random.Range(0, count)];
             float rawBoom = Random.Range(1.65f, 2.50f) * ResearchManager.MarketBoomBonusMultiplier;
             _boomMultiplier = Mathf.Round(rawBoom * 20f) / 20f; // Crisp 0.05 increments (e.g. 2.15x)
 
@@ -113,12 +112,13 @@ namespace ProgressiveSample
                 {
                     econ.SetMarketMultiplier(type, _boomMultiplier);
                 }
-                else
+                else if (HasQuote(type))
                 {
                     float raw = Random.Range(0.85f, 1.30f);
                     float snapped = Mathf.Round(raw * 20f) / 20f;
                     econ.SetMarketMultiplier(type, snapped);
                 }
+                else econ.SetMarketMultiplier(type, 1f);
             }
 
             if (notifyToast)

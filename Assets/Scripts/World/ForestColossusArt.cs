@@ -9,7 +9,7 @@ namespace ProgressiveSample
     {
         private enum Surface { Bark, Ridge, Shadow, Sapwood, Moss, Leaves, Amber, Gold }
 
-        private static Mesh _roots, _standing, _stump;
+        private static Mesh _roots, _standing, _stump, _westArch, _eastFork;
         private readonly List<Vector3> _vertices = new();
         private readonly List<int>[] _triangles = new List<int>[8];
 
@@ -24,7 +24,15 @@ namespace ProgressiveSample
             if (!_roots) _roots = CreateRoots();
             if (!_standing) _standing = CreateCrown();
             if (!_stump) _stump = CreateStump();
-            Material[] palette =
+            var palette = BarkPalette();
+            Attach(standing, _roots, palette);
+            Attach(stump, _roots, palette);
+            Attach(standing, _standing, palette);
+            Attach(stump, _stump, palette);
+        }
+
+        private static Material[] BarkPalette() =>
+            new[]
             {
                 MaterialPalette.Get(new Color(.35f, .205f, .12f)),
                 MaterialPalette.Get(new Color(.49f, .31f, .17f)),
@@ -35,10 +43,36 @@ namespace ProgressiveSample
                 MaterialPalette.Get(new Color(.96f, .40f, .055f), .38f, .04f, new Color(.56f, .12f, .015f)),
                 MaterialPalette.Get(new Color(1f, .78f, .22f), .40f, .06f, new Color(.85f, .37f, .025f))
             };
-            Attach(standing, _roots, palette);
-            Attach(stump, _roots, palette);
-            Attach(standing, _standing, palette);
-            Attach(stump, _stump, palette);
+
+        internal static void BuildRoot(Transform parent, bool west)
+        {
+            if (west && !_westArch)
+            {
+                var art = new ForestColossusArt();
+                art.Branch(11, new(-3.9f,-.2f,.25f,.54f), new(-3.03f,1.26f,.34f,.65f),
+                    new(-2.16f,2.50f,.60f,.79f), new(-.91f,3.15f,.67f,.66f),
+                    new(.42f,3.01f,.55f,.49f), new(1.38f,2.06f,.34f,.61f),
+                    new(2.36f,.84f,-.11f,.86f), new(3.92f,-.16f,-.57f,.37f));
+                art.Branch(8, new(-2.65f,.92f,.27f,.35f), new(-2.44f,.42f,-.88f,.28f), new(-2.83f,-.04f,-1.84f,.07f));
+                art.Branch(8, new(2.22f,1.18f,.18f,.54f), new(1.05f,.64f,-.58f,.52f), new(-.23f,.27f,-.91f,.38f), new(-1.22f,.13f,-.75f,.15f));
+                art.LeafyBough(new(-1.95f,3.12f,.62f), .89f, 19);
+                art.LeafyBough(new(-.70f,3.64f,.58f), .71f, 36);
+                _westArch = art.Finish("Arcul din apus");
+            }
+            if (!west && !_eastFork)
+            {
+                var art = new ForestColossusArt();
+                art.Branch(11, new(-3.18f,-.15f,-.22f,.51f), new(-2.65f,.49f,-.43f,.65f),
+                    new(-1.94f,1.88f,.19f,.56f), new(-1.1f,2.79f,.65f,.48f), new(-.18f,3.17f,.91f,.24f));
+                art.Branch(10, new(3.34f,-.18f,.84f,.51f), new(2.66f,.66f,.91f,.48f), new(1.85f,1.48f,.64f,.42f), new(.87f,2.02f,.37f,.18f));
+                art.Branch(10, new(-2.23f,-.04f,-1.31f,.42f), new(-1.33f,.54f,-1.05f,.55f),
+                    new(-.50f,.89f,-.70f,.43f), new(.26f,2.42f,-.58f,.36f), new(.8f,3.88f,-.44f,.072f));
+                art.Branch(7, new(-.41f,.84f,-.71f,.29f), new(-.56f,2.15f,-.40f,.25f), new(-.33f,3.29f,-.21f,.041f));
+                art.LeafyBough(new(-1.25f,3.01f,.7f), .74f, -8);
+                art.LeafyBough(new(2.0f,1.8f,.59f), .51f, 33);
+                _eastFork = art.Finish("Furca din răsărit");
+            }
+            Attach(parent, west ? _westArch : _eastFork, BarkPalette());
         }
 
         private static void Attach(Transform parent, Mesh mesh, Material[] materials)

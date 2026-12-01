@@ -282,7 +282,7 @@ namespace ProgressiveSample
 
         private void Update()
         {
-            if (_target == null) return;
+            if (_target == null || WorkshopUI.ReducedMotion) return;
             _target.Rotate(0f, 55f * Time.deltaTime, 22f * Time.deltaTime, Space.Self);
             var pos = _target.localPosition;
             pos.y = 1.35f + Mathf.Sin(Time.time * 2.2f + _phase) * 0.14f;

@@ -31,7 +31,6 @@ namespace ProgressiveSample
 
         private PlayerSuck _playerInRange;
         private readonly List<FlyingLoot> _flyingLoot = new();
-        private readonly List<int> _toRemoveIndices = new();
         private float _depositTimer;
         private bool _isDepositing;
         private int _startingLootCount;
@@ -47,6 +46,11 @@ namespace ProgressiveSample
             public ResourceType ResourceType;
             public double StackAmount;
             public Vector3 StartPosition;
+            public Vector3 StartScale;
+            public Vector3? RelayPosition;
+            public Vector3 IntakePosition;
+            public bool QuarryShipment;
+            public float Duration;
             public float Progress;
             public float SpiralAngle;
         }
@@ -123,6 +127,7 @@ namespace ProgressiveSample
 
         protected override void OnDestroy()
         {
+            DetachIncomingCargo();
             base.OnDestroy();
             UnsubscribeShopInput();
             SetDepositing(false);
@@ -131,6 +136,19 @@ namespace ProgressiveSample
                 _subscribedEconomy.OnCreditsChanged -= OnEconomyCreditsChanged;
                 _subscribedEconomy = null;
             }
+        }
+
+        protected override void OnDespawned()
+        {
+            DetachIncomingCargo();
+            base.OnDespawned();
+        }
+
+        private void DetachIncomingCargo()
+        {
+            if (_flyingLoot.Count == 0) return;
+            SaveManager.Instance?.RememberDepot(this);
+            ClearFlyingLootForReset();
         }
 
         private void SubscribeShopInput()
@@ -171,7 +189,7 @@ namespace ProgressiveSample
             if (loot && (!loot.isSpawned || loot.isOwner) &&
                 (loot.rigidbody == null || !loot.rigidbody.isKinematic) && !IsAlreadyFlying(loot))
             {
-                if (EconomyManager.Instance == null || !EconomyManager.Instance.IsSiloFull ||
+                if (EconomyManager.Instance == null || AvailableSiloSpace(EconomyManager.Instance) > .001 ||
                     EconomyManager.BypassesSilo(loot.resourceType))
                     StartLootFlight(loot);
             }
@@ -243,9 +261,7 @@ namespace ProgressiveSample
             if (econ != null)
             {
                 // Reserve space for items already mid-air so Silo never overflows
-                double inFlightUnits = GetInFlightTotalUnits();
-                if (econ.TotalSiloStored + inFlightUnits >= econ.MaxSiloCapacity - 0.01 &&
-                    !_playerInRange.FirstForgeCargo().HasValue)
+                if (AvailableSiloSpace(econ) <= .001 && !_playerInRange.FirstForgeCargo().HasValue)
                 {
                     SetDepositing(false);
                     if (_fullSiloWarnCooldown <= 0f)
@@ -275,13 +291,9 @@ namespace ProgressiveSample
 
             while (_depositTimer >= interval && _playerInRange.currentCapacity > 0)
             {
-                ResourceType? onlyType = null;
-                if (econ != null && econ.TotalSiloStored + GetInFlightTotalUnits() >= econ.MaxSiloCapacity - 0.01)
-                {
-                    onlyType = _playerInRange.FirstForgeCargo();
-                    if (!onlyType.HasValue) break;
-                }
-                if (!_playerInRange.TryTakeOneLoot(out var loot, out var stack, onlyType)) break;
+                double free = econ != null ? AvailableSiloSpace(econ) : double.PositiveInfinity;
+                if (!_playerInRange.TryTakeDelivery(free, out var stack)) break;
+                var loot = _playerInRange.SpawnDeliveryLoot(stack);
                 _depositTimer -= interval;
                 if (loot != null)
                     StartLootFlight(loot);
@@ -293,32 +305,42 @@ namespace ProgressiveSample
         private static string FullSiloHint()
         {
             var quest = ForestExpedition.Instance;
-            if (quest == null || quest.CopperUnlocked) return "Siloz plin · Mărește turația sau capacitatea.";
-            if (quest.LoggingCampBuilt && quest.SeveredRoots == 2 &&
-                InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades) && upgrades.GetLevel(UpgradeType.ShredderBlades) < 2)
-                return "Siloz plin · [B] → Tocător → Lame. Poți instala al doilea nivel.";
+            if (quest == null || quest.CopperUnlocked) return "Siloz plin · [B] Mărește capacitatea";
+            if (quest.SeveredRoots == 2 && InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades) &&
+                upgrades.GetExpeditionLock(UpgradeType.ShredderBlades) == null)
+            {
+                int level = upgrades.GetLevel(UpgradeType.ShredderBlades);
+                var blades = upgrades.GetDefinition(UpgradeType.ShredderBlades);
+                if (blades && !upgrades.IsMaxed(blades) && EconomyManager.Instance.Credits >= blades.GetCostBig(level))
+                    return $"Siloz plin · [B] Lame paralele, nivelul {level + 1}";
+            }
             var shredder = MegaShredderController.Instance;
-            bool menuOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
-                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
-            if (shredder != null && !shredder.IsOverheated && !shredder.IsOverclockActive && !menuOpen)
-                return "Siloz plin · [F] accelerează tocătorul.";
+            if (shredder != null && !shredder.IsOverheated && !shredder.IsOverclockActive)
+                return "Siloz plin · [F] Accelerează";
             if (quest.Stage == ForestStage.Repaired && (quest.TargetHealth > 1f || !quest.NeedsBiomass))
-                return "Tocătorul lucrează · Atacă fisura marcată pe radar.";
-            return "Siloz plin · Rucsacul are prioritate la descărcare.";
+                return "Atacă fisura de pe radar";
+            return "Siloz plin · Descărcare în așteptare";
         }
 
         internal bool HasSpaceAfterPlayerDelivery(double freeSpace, double droneCargo)
         {
             double reserved = GetInFlightTotalUnits();
-            if (_playerInRange != null)
-            {
-                reserved += _playerInRange.TotalCarriedUnits;
-                var forgeCargo = _playerInRange.FirstForgeCargo();
-                if (forgeCargo.HasValue) reserved -= _playerInRange.GetCarriedUnits(forgeCargo.Value);
-            }
+            if (_playerInRange != null) reserved += _playerInRange.SiloBoundUnits();
             // An unoccupied depot retains its original single-stack overflow for compressed drone loads.
             return reserved <= 0 || freeSpace >= reserved + droneCargo;
+        }
+
+        internal double AvailableSiloSpace(EconomyManager economy) =>
+            economy.MaxSiloCapacity - economy.TotalSiloStored - GetInFlightTotalUnits();
+
+        internal void CollectIncomingUnits(double[] totals, List<SavedQuarryDelivery> gallery)
+        {
+            foreach (var flight in _flyingLoot)
+            {
+                totals[(int)flight.ResourceType] += flight.StackAmount;
+                if (flight.QuarryShipment)
+                    gallery.Add(new SavedQuarryDelivery { position = flight.RelayPosition.Value, units = flight.StackAmount });
+            }
         }
 
         private double GetInFlightTotalUnits()
@@ -356,20 +378,30 @@ namespace ProgressiveSample
             return false;
         }
 
-        private void StartLootFlight(Loot loot)
-        {
-            var rb = loot.rigidbody;
-            if (rb)
-                rb.isKinematic = true;
+        private void StartLootFlight(Loot loot) =>
+            Launch(loot, loot.resourceType, loot.stackAmount, loot.transform.position, null, false);
 
-            loot.ToggleColliders(false);
+        internal void Launch(Loot loot, ResourceType type, double amount, Vector3 start, Vector3? relay, bool quarry)
+        {
+            if (loot)
+            {
+                if (loot.rigidbody) loot.rigidbody.isKinematic = true;
+                loot.ToggleColliders(false);
+            }
 
             _flyingLoot.Add(new FlyingLoot
             {
                 Loot = loot,
-                ResourceType = loot.resourceType,
-                StackAmount = loot.stackAmount,
-                StartPosition = loot.transform.position,
+                ResourceType = type,
+                StackAmount = amount,
+                StartPosition = start,
+                StartScale = loot ? loot.transform.localScale : Vector3.one,
+                RelayPosition = relay,
+                IntakePosition = relay.HasValue
+                    ? (FieldRelayManager.Instance?.StartCargoFlight(relay.Value, quarry) ?? relay.Value + Vector3.up * 2.35f)
+                    : default,
+                QuarryShipment = quarry && type == ResourceType.Copper,
+                Duration = _lootFlyDuration * (relay.HasValue ? Mathf.Clamp(1f + Vector3.Distance(start, relay.Value) * .09f, 1f, 2.45f) : 1f),
                 Progress = 0f,
                 SpiralAngle = Random.Range(0f, 360f)
             });
@@ -377,7 +409,6 @@ namespace ProgressiveSample
 
         private void ProcessFlyingLoot()
         {
-            _toRemoveIndices.Clear();
             Vector3 targetDropPos = MegaShredderController.Instance != null
                 ? MegaShredderController.Instance.HopperDropTarget
                 : transform.position + Vector3.up * 1.2f;
@@ -385,21 +416,35 @@ namespace ProgressiveSample
             for (int i = 0; i < _flyingLoot.Count; i++)
             {
                 var flying = _flyingLoot[i];
+                if (flying.RelayPosition.HasValue && !EconomyManager.Instance) continue;
 
-                if (flying.Loot == null)
-                {
-                    _toRemoveIndices.Add(i);
-                    continue;
-                }
-
-                flying.Progress += Time.deltaTime / _lootFlyDuration;
+                flying.Progress += Time.deltaTime / Mathf.Max(.00001f, flying.Duration);
                 flying.SpiralAngle += Time.deltaTime * 360f * _spiralStrength;
 
                 if (flying.Progress >= 1f)
                 {
-                    flying.Loot.DespawnLoot();
-                    _toRemoveIndices.Add(i);
-                    OnLootDroppedIntoShredder(flying.ResourceType, flying.StackAmount);
+                    _flyingLoot.RemoveAt(i--);
+                    if (flying.Loot) flying.Loot.DespawnLoot();
+                    if (flying.RelayPosition.HasValue)
+                    {
+                        double accepted = EconomyManager.Instance.DepositToSilo(flying.ResourceType, flying.StackAmount, allowSingleStackOverflow: true);
+                        if (flying.QuarryShipment)
+                            CopperExpedition.Instance?.ReceiveQuarryShipment(flying.RelayPosition.Value, accepted);
+                        FieldRelayManager.Instance?.ShowArrival(flying.RelayPosition.Value, flying.ResourceType, accepted);
+                    }
+                    else OnLootDroppedIntoShredder(flying.ResourceType, flying.StackAmount);
+                    continue;
+                }
+
+                if (!flying.Loot)
+                {
+                    _flyingLoot[i] = flying;
+                    continue;
+                }
+                if (flying.RelayPosition.HasValue)
+                {
+                    AnimateRelayFlight(flying);
+                    _flyingLoot[i] = flying;
                     continue;
                 }
 
@@ -427,10 +472,21 @@ namespace ProgressiveSample
                 _flyingLoot[i] = flying;
             }
 
-            for (int i = _toRemoveIndices.Count - 1; i >= 0; i--)
-            {
-                _flyingLoot.RemoveAt(_toRemoveIndices[i]);
-            }
+        }
+
+        private static void AnimateRelayFlight(FlyingLoot flight)
+        {
+            var cargo = flight.Loot.transform;
+            Vector3 intake = flight.IntakePosition;
+            Vector3 span = intake - flight.StartPosition;
+            Vector3 side = Vector3.Cross(span, Vector3.up).normalized;
+            float t = flight.Progress;
+            float lift = Mathf.Sin(t * Mathf.PI);
+            float curl = Mathf.Sin(flight.SpiralAngle * Mathf.Deg2Rad) * .55f;
+            cargo.position = Vector3.Lerp(flight.StartPosition, intake, Mathf.SmoothStep(0f, 1f, t))
+                + lift * (Vector3.up * Mathf.Min(.85f + span.magnitude * .055f, 1.65f) + side * curl);
+            cargo.Rotate(Vector3.up, 155f * Time.deltaTime, Space.World);
+            cargo.localScale = flight.StartScale * Mathf.Lerp(1f, .12f, Mathf.InverseLerp(.76f, 1f, t));
         }
 
         public void ClearFlyingLootForReset()

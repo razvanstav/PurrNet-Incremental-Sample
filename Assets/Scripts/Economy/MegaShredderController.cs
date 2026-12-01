@@ -17,14 +17,13 @@ namespace ProgressiveSample
 
         private Transform _visualRoot;
         private Transform _hopperRoot;
+        private BaseWorkshopArt _workshopArt;
         private Transform _siloMoundTransform;
         private Material _siloMoundMaterial;
         private readonly List<Transform> _leftBlades = new();
         private readonly List<Transform> _rightBlades = new();
         private readonly List<Material> _ventMaterials = new();
-        private TextMeshPro _statusBillboard;
         private GameObject _shopPrompt;
-        private Camera _mainCam;
 
         // Overclock & Heat state
         private bool _overclockActive;
@@ -114,17 +113,9 @@ namespace ProgressiveSample
                 if (child.GetComponent<Canvas>() != null)
                 {
                     var tmp = child.GetComponentInChildren<TMP_Text>(true);
-                    if (ForestArtStyle.Detailed)
-                    {
-                        // Base owns this object's proximity state. Render its prompt on the shared apron sign.
-                        _shopPrompt = child.gameObject;
-                        if (tmp != null) tmp.enabled = false;
-                    }
-                    else
-                    {
-                        child.localPosition = new Vector3(0f, 2.75f, 0f);
-                        if (tmp != null) tmp.text = "[E / B] MAGAZIN";
-                    }
+                    // Base owns the trigger; its shortcut shares the nearby machine sign.
+                    _shopPrompt = child.gameObject;
+                    if (tmp != null) tmp.enabled = false;
                     continue;
                 }
 
@@ -156,9 +147,10 @@ namespace ProgressiveSample
                 _ventMaterials.Add(vent);
                 _siloMoundMaterial = MaterialPalette.CreateDynamic(ResourceCatalog.Get(ResourceType.Wood).PrimaryColor, .2f);
                 _hopperRoot = ForestMachineArt.BuildShredder(_visualRoot, _leftBlades, _rightBlades, _siloMoundMaterial, vent, out _siloMoundTransform);
+                _workshopArt = BaseWorkshopArt.Build(transform);
             }
             else BuildOriginalShredder();
-            BuildStatusSign();
+            MachineStatusSign.Register(transform, new Vector3(1.45f, 1.65f, .8f), ReadStatus);
         }
 
         private void BuildOriginalShredder()
@@ -229,27 +221,21 @@ namespace ProgressiveSample
 
         }
 
-        private void BuildStatusSign()
+        internal bool CanOpenShopHere => _shopPrompt && _shopPrompt.activeInHierarchy;
+
+        private MachineStatus ReadStatus()
         {
-            var signGo = new GameObject("ShredderStatusSign");
-            signGo.transform.SetParent(transform, false);
-            signGo.transform.localPosition = ForestArtStyle.Detailed ? new Vector3(4.72f, .65f, 1.38f) : new Vector3(0f, 2.22f, 0f);
-            _statusBillboard = signGo.AddComponent<TextMeshPro>();
-            var existingTmp = FindFirstObjectByType<TMP_Text>();
-            if (ForestArtStyle.Detailed && TMP_Settings.defaultFontAsset != null)
-                _statusBillboard.font = TMP_Settings.defaultFontAsset;
-            else if (existingTmp != null && existingTmp.font != null)
-                _statusBillboard.font = existingTmp.font;
-            _statusBillboard.alignment = TextAlignmentOptions.Center;
-            _statusBillboard.fontSize = ForestArtStyle.Detailed ? 3.6f : 2.65f;
-            _statusBillboard.fontStyle = ForestArtStyle.Detailed ? FontStyles.Normal : FontStyles.Bold;
-            _statusBillboard.textWrappingMode = TextWrappingModes.NoWrap;
-            _statusBillboard.text = "TOCĂTOR CENTRAL";
-            if (ForestArtStyle.Detailed)
-            {
-                signGo.transform.localRotation = Quaternion.Euler(63.5f, 0f, 0f);
-                ForestMachineArt.BuildStatusPlate(signGo.transform);
-            }
+            var econ = EconomyManager.Instance;
+            string action = CanOpenShopHere ? "E · Magazin" : "F · Turbo";
+            if (!econ) return new MachineStatus("Tocător central", action, "În așteptare", "", WorkshopUI.Muted);
+            bool working = econ.TotalSiloStored > .0001;
+            string state = working ? $"Toacă {UnitsPerSecond:0.#} unități/s" : "Așteaptă material";
+            Color accent = working ? WorkshopUI.Mint : WorkshopUI.Muted;
+            if (_overheated) { state = $"Răcire · {_heatNormalized:P0}"; accent = MachineStatus.Warning; }
+            else if (IsOverclockActive) { state = $"Turbo ×2,5 · {_heatNormalized:P0} căldură"; accent = WorkshopUI.Honey; }
+            if (econ.IsSiloFull && !_overheated && !IsOverclockActive) { state = "Toacă · siloz plin"; accent = MachineStatus.Warning; }
+            string detail = $"Siloz {MachineStatus.Quantity(System.Math.Ceiling(econ.TotalSiloStored))}/{MachineStatus.Quantity(econ.MaxSiloCapacity)} · {EffectiveRpm:0} rpm";
+            return new MachineStatus("Tocător central", action, state, detail, accent, econ.SiloFillNormalized);
         }
 
         private void BuildSawbladeArray(Material bladeMat, Material shaftMat)
@@ -320,10 +306,7 @@ namespace ProgressiveSample
         private void HandleOverclockInputAndHeat()
         {
             var kb = Keyboard.current;
-            bool shopOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
-                            (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen);
-            if (!shopOpen && kb != null && kb.fKey.wasPressedThisFrame)
+            if (!WorkshopUI.MenuOpen && kb != null && kb.fKey.wasPressedThisFrame)
             {
                 ToggleOverclock();
             }
@@ -453,6 +436,7 @@ namespace ProgressiveSample
             var econ = EconomyManager.Instance;
             float fill = econ != null ? econ.SiloFillNormalized : 0f;
             bool activeGrind = econ != null && econ.TotalSiloStored > 0.01;
+            if (_workshopArt) _workshopArt.Drive(fill, activeGrind, EffectiveRpm, _heatNormalized);
 
             // Spin sawblades faster when actively grinding or overclocked
             float visualRpm = EffectiveRpm * (activeGrind ? 1.45f : 0.45f);
@@ -519,39 +503,6 @@ namespace ProgressiveSample
                 MaterialPalette.SetEmission(_ventMaterials[i], ventEmission);
             }
 
-            // Update 3D floating status sign
-            if (_statusBillboard != null)
-            {
-                if (_mainCam == null) _mainCam = Camera.main;
-                if (_mainCam != null)
-                    _statusBillboard.transform.rotation = _mainCam.transform.rotation;
-
-                if (econ != null)
-                {
-                    if (ForestArtStyle.Detailed)
-                    {
-                        string title = _shopPrompt != null && _shopPrompt.activeInHierarchy ? "[E / B] MAGAZIN" : "TOCĂTOR";
-                        string storage = econ.IsSiloFull ? "<color=#FF9D82>SILOZ PLIN</color>" :
-                            $"Siloz {Mathf.CeilToInt((float)econ.TotalSiloStored)}/{Mathf.RoundToInt((float)econ.MaxSiloCapacity)}";
-                        string mode = _overheated ? "\n<color=#FF9D82>RĂCIRE</color>" :
-                            IsOverclockActive ? "\n<color=#FFCE73>OVERCLOCK ×2.5</color>" : "";
-                        _statusBillboard.text = $"<b><color=#FFE4A0>{title}</color></b>\n" +
-                            $"{EffectiveRpm:F0} RPM · {UnitsPerSecond:F1}/s\n{storage}{mode}";
-                        return;
-                    }
-                    string siloState = econ.IsSiloFull
-                        ? "<color=#FF5544>SILOZ PLIN!</color>"
-                        : $"Siloz: {Mathf.CeilToInt((float)econ.TotalSiloStored)}/{Mathf.RoundToInt((float)econ.MaxSiloCapacity)}";
-
-                    string ocTag = _overheated
-                        ? " <color=#FF4433>[RĂCIRE]</color>"
-                        : (IsOverclockActive ? " <color=#FFAA22>[OVERCLOCK x2.5]</color>" : "");
-
-                    _statusBillboard.text =
-                        $"<size=82%><color=#FFD166>TOCĂTOR CENTRAL</color>{ocTag}</size>\n" +
-                        $"{EffectiveRpm:F0} RPM ({UnitsPerSecond:F1}/s)  •  {siloState}";
-                }
-            }
         }
     }
 }

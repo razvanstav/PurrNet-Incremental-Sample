@@ -8,6 +8,7 @@ namespace ProgressiveSample
         private readonly GameObject _exposedVein;
         private readonly Renderer _core;
         private readonly GameObject[] _windings = new GameObject[3];
+        private readonly Transform[] _brushes = new Transform[3];
         private readonly Material _coldCopper;
         private readonly Material _liveCopper;
 
@@ -35,6 +36,16 @@ namespace ProgressiveSample
                     coil.localScale = Vector3.one * (1.13f - .10f * i);
                     coil.localRotation = Quaternion.Euler(0, i * 24f, 0);
                     _windings[i] = coil.gameObject;
+                    var brush = new GameObject("Baleiaj de inducție").transform;
+                    brush.SetParent(coil, false);
+                    _brushes[i] = brush;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        Part(brush, "Sabot de contact", ProceduralMeshKit.GetChassisMesh(), basalt,
+                            new(side * 1.70f, .13f, 0), new(.40f, .32f, .50f));
+                        Part(brush, "Contact incandescent", ProceduralMeshKit.GetCrystalMesh(), _liveCopper,
+                            new(side * 1.91f, .32f, 0), new(.64f, .68f, .78f));
+                    }
                 }
             }
             else
@@ -85,13 +96,25 @@ namespace ProgressiveSample
             return part;
         }
 
+        public void Animate(Vector3 observer)
+        {
+            if (!_brushes[0] || (_spire.transform.position - observer).sqrMagnitude > 10000f) return;
+            float phase = WorkshopUI.ReducedMotion ? 0f : Time.time * 32f;
+            for (int i = 0; i < _brushes.Length; i++)
+                if (_windings[i].activeSelf)
+                    _brushes[i].localRotation = Quaternion.Euler(0, i * 57f + phase * (i == 1 ? -1f : 1f), 0);
+        }
+
         public void Refresh(bool powered, bool broken, float remaining)
         {
             _spire.SetActive(!broken);
             _exposedVein.SetActive(broken);
             _core.sharedMaterial = powered ? _liveCopper : _coldCopper;
             for (int i = 0; i < _windings.Length; i++)
+            {
                 _windings[i].SetActive(remaining > (i + 1f) / (_windings.Length + 1f));
+                if (_brushes[i]) _brushes[i].gameObject.SetActive(powered);
+            }
         }
     }
 }

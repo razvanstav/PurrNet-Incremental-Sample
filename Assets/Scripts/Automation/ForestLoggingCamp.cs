@@ -14,6 +14,7 @@ namespace ProgressiveSample
         private Transform _machine;
         private Transform _saw;
         private Transform _feedLog;
+        private Transform _driveWheel, _feedShoe;
         private readonly GameObject[] _timberPile = new GameObject[StorageLoads];
         private readonly Collider[] _trees = new Collider[96];
         private int _resourceMask;
@@ -65,6 +66,12 @@ namespace ProgressiveSample
                 state.loggingSawProgress += Time.deltaTime;
                 _saw.Rotate(0, Time.deltaTime * 700f, 0, Space.Self);
                 _feedLog.localPosition = new Vector3(-1.45f + 2.8f * (state.loggingSawProgress / CutInterval), 1.15f, .05f);
+                if (_driveWheel)
+                {
+                    float phase = Mathf.Repeat(state.loggingSawProgress / CutInterval, 1f);
+                    _driveWheel.localRotation = Quaternion.Euler(0, 0, -phase * (WorkshopUI.ReducedMotion ? 360f : 1080f));
+                    _feedShoe.localPosition = new Vector3(.68f, 1.57f - .14f * Mathf.Sin(Mathf.PI * phase), .05f);
+                }
                 if (state.loggingSawProgress >= CutInterval)
                 {
                     state.loggingSawProgress %= CutInterval;
@@ -87,7 +94,7 @@ namespace ProgressiveSample
             for (int i = 0; i < count; i++)
             {
                 var tree = _trees[i].GetComponentInParent<BaseMineable>();
-                if (tree == null || tree.resourceType != ResourceType.Wood || tree.currentHealth <= 0) continue;
+                if (tree == null || tree.resourceType != ResourceType.Wood || !tree.CanHarvestAutomatically) continue;
                 float dist = (tree.transform.position - center).sqrMagnitude;
                 if (dist >= best) continue;
                 best = dist;
@@ -131,6 +138,17 @@ namespace ProgressiveSample
             if (loads > 0) Forest.NotifyLoggingDelivery(loads);
         }
 
+        private static MachineStatus ReadSawmill()
+        {
+            var state = Forest.CaptureState();
+            double capacity = TimberPerLoad * StorageLoads;
+            bool full = state.loggingTimber >= capacity;
+            string stock = $"Lemn {state.loggingTimber:0}/{capacity:0} · Drone {DroneFleetManager.ForestryDroneCount}";
+            return full
+                ? new MachineStatus("Gater", "", "Depozit plin", stock, MachineStatus.Warning, 1f)
+                : new MachineStatus("Gater", "", "Taie lemn", stock, WorkshopUI.Mint, state.loggingSawProgress / CutInterval);
+        }
+
         private void BuildAt(Vector3 position)
         {
             _site = new GameObject("Exploatare forestieră").transform;
@@ -147,9 +165,11 @@ namespace ProgressiveSample
                     Part(_site, "Bornă", chassis, paint, new Vector3(x * 2.55f, .01f, z * 1.65f), new Vector3(.20f, .48f, .20f));
             _machine = new GameObject("Gater").transform;
             _machine.SetParent(_site, false);
+            MachineStatusSign.Register(_machine, new Vector3(1.7f, 1.8f, .4f), ReadSawmill);
             if (ForestArtStyle.Detailed)
             {
                 _machine.gameObject.AddComponent<ForestSawmillArt>().Build();
+                (_driveWheel, _feedShoe) = RelayWorkshopArt.SawmillFixtures(_machine);
                 _saw = Part(_machine, "Pânză circulară", ProceduralMeshKit.GetSawbladeMesh(), steel,
                     new Vector3(-.34f, 1.36f, .13f), new Vector3(2.24f, 1.34f, 2.24f));
                 _feedLog = ForestMachineArt.Timber("Buștean în avans", _machine, 2.25f, .49f);

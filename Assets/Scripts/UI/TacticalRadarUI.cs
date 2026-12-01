@@ -7,49 +7,56 @@ using UnityEngine.UI;
 
 namespace ProgressiveSample
 {
-    /// <summary>
-    /// Counter-Strike 2 inspired live Tactical Radar Minimap ([M] to cycle scale / hide):
-    /// Renders all 6 concentric planetary biome rings via a hardware UV-scrolled procedural map,
-    /// plotting Base, Player heading, live Harvest Drones, Field Relays, and Golden Meteors at zero GC.
-    /// </summary>
     public class TacticalRadarUI : MonoBehaviour
     {
         public static TacticalRadarUI Instance { get; private set; }
+        internal static readonly Color ObjectiveColor = new Color32(193, 221, 255, 255);
 
-        private const int MapTexSize = 512;
-        private const float MapHalfExtentMeters = 2600f; // covers 5.2 km diameter cleanly
-        private const float RadarPixelSize = 186f;
+        private enum Symbol { Map, Player, Base, Objective, Relay, Drone, Meteor, Bearing }
 
-        private static readonly float[] RangePresets = { 240f, 750f, 2600f };
-        private static readonly string[] RangeLabels = { "240m", "750m", "PLANETĂ" };
+        private const float Diameter = 224f;
+        private const float FaceRadius = 0.83f;
+        private const float MapRadius = Diameter * 0.5f * FaceRadius;
+        private static readonly float[] Ranges = { 240f, 750f, 2600f };
+        private static readonly string[] Labels = { "240 m", "750 m", "2,6 km" };
+        private static readonly int ViewId = Shader.PropertyToID("_RadarView");
+        private static readonly int SweepId = Shader.PropertyToID("_Sweep");
+        private static readonly int BandsId = Shader.PropertyToID("_Bands");
+        private static readonly int BordersId = Shader.PropertyToID("_Borders");
 
+        private readonly Vector4[] _bands = new Vector4[BiomeRingCatalog.RingCount];
+        private readonly Vector4[] _borders = new Vector4[BiomeRingCatalog.RingCount];
+        private readonly RectTransform[] _drones = new RectTransform[12];
+        private readonly RectTransform[] _relays = new RectTransform[9]; // Six field relays plus the three industry stations.
+        private readonly List<Vector3> _dronePositions = new(12);
+
+        private Material _material;
         private GameObject _rootPanel;
-        private RawImage _mapImage;
-        private Texture2D _mapTexture;
-        private TMP_Text _headerText;
-        private TMP_FontAsset _font;
-
+        private TMP_Text _rangeLabel;
         private RectTransform _baseBlip;
+        private RectTransform _baseBearing;
         private RectTransform _playerBlip;
-        private RectTransform _meteorBlip;
         private RectTransform _forestObjectiveBlip;
-        private Image _meteorImg;
-        private readonly List<RectTransform> _droneBlips = new();
-        private readonly List<RectTransform> _relayBlips = new();
-        private readonly List<Vector3> _dronePosScratch = new();
-
-        private int _scaleIndex; // 0 = 240m, 1 = 750m, 2 = Planet
-        private bool _visible = true;
-        private int _lastPaintedPiercingTier = -1;
-        private float _refreshTimer;
+        private RectTransform _objectiveBearing;
+        private RectTransform _meteorBlip;
+        private RectTransform _meteorBearing;
+        private bool _visible;
+        private int _scaleIndex;
+        private int _paintedTier = -1;
+        private Vector2 _origin;
+        private Vector2 _lastPlayerPosition;
+        private float _range;
+        private float _rangeVelocity;
+        private bool _snapView = true;
+        private float _nextObjectiveUpdate;
+        private bool _hasObjective;
+        private Vector3 _destination;
+        private float _meteorAcquiredAt = float.NegativeInfinity;
 
         public bool IsRadarVisible => _visible;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatic()
-        {
-            Instance = null;
-        }
+        private static void ResetStatic() => Instance = null;
 
         private void Awake()
         {
@@ -65,22 +72,14 @@ namespace ProgressiveSample
         {
             _visible = PlayerPrefs.GetInt("Setting_RadarVisible", 1) != 0;
             BuildRadarUI();
-            RebuildBiomeTexture(PlayerUpgrades.PiercingTier);
             ApplyVisibility();
         }
 
         private void OnDestroy()
         {
-            if (Instance == this)
-                Instance = null;
-
-            if (_mapTexture != null)
-            {
-                Destroy(_mapTexture);
-                _mapTexture = null;
-            }
-            if (_rootPanel != null)
-                Destroy(_rootPanel);
+            if (Instance == this) Instance = null;
+            if (_rootPanel) Destroy(_rootPanel);
+            if (_material) Destroy(_material);
         }
 
         public void SetRadarVisible(bool visible)
@@ -92,395 +91,263 @@ namespace ProgressiveSample
 
         public void CycleScale()
         {
-            if (!_visible)
-            {
-                _visible = true;
-                _scaleIndex = 0;
-            }
-            else if (_scaleIndex < RangePresets.Length - 1)
-            {
-                _scaleIndex++;
-            }
+            if (!_visible) _scaleIndex = 0;
+            else if (_scaleIndex + 1 < Ranges.Length) _scaleIndex++;
             else
             {
-                _visible = false;
+                SetRadarVisible(false);
+                return;
             }
-
-            PlayerPrefs.SetInt("Setting_RadarVisible", _visible ? 1 : 0);
-            ApplyVisibility();
-            UpdateHeaderLabel();
+            SetRadarVisible(true);
+            if (_rangeLabel) _rangeLabel.text = Labels[_scaleIndex];
         }
 
         private void ApplyVisibility()
         {
-            if (_rootPanel != null)
-                _rootPanel.SetActive(_visible);
+            if (!_rootPanel) return;
+            bool show = _visible && !WorkshopUI.MenuOpen;
+            if (_rootPanel.activeSelf == show) return;
+            _rootPanel.SetActive(show);
+            _snapView = true;
+            _nextObjectiveUpdate = 0f;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
-            var kb = Keyboard.current;
-            if (kb != null && kb.mKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame && !WorkshopUI.MenuOpen)
+                CycleScale();
+
+            ApplyVisibility();
+            if (!_rootPanel || !_rootPanel.activeSelf) return;
+
+            if (Time.unscaledTime >= _nextObjectiveUpdate)
             {
-                bool menuOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                                (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
-                                (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
-                if (!menuOpen)
-                    CycleScale();
+                _nextObjectiveUpdate = Time.unscaledTime + 0.12f;
+                RefreshObjective();
             }
-
-            if (!_visible || _rootPanel == null) return;
-
-            if (PlayerUpgrades.PiercingTier != _lastPaintedPiercingTier)
-                RebuildBiomeTexture(PlayerUpgrades.PiercingTier);
-
-            _refreshTimer -= Time.unscaledDeltaTime;
-            if (_refreshTimer > 0f) return;
-            _refreshTimer = 0.05f; // smooth 20 Hz tactical sweep
-
-            RefreshRadarBlips();
+            DrawRadar();
         }
 
         private void BuildRadarUI()
         {
-            Canvas targetCanvas = null;
-            if (InstanceHandler.TryGetInstance(out HUDView hudView))
-                targetCanvas = hudView.GetComponentInParent<Canvas>();
-            if (targetCanvas == null)
-                targetCanvas = FindFirstObjectByType<Canvas>();
-            if (targetCanvas == null) return;
-
-            var anyTmp = targetCanvas.GetComponentInChildren<TMP_Text>(true);
-            if (anyTmp != null) _font = anyTmp.font;
-
-            // Container anchored bottom-left cleanly above CurrentWoodCounter
-            _rootPanel = new GameObject("CS_TacticalRadar", typeof(RectTransform), typeof(Image));
-            _rootPanel.transform.SetParent(targetCanvas.transform, false);
-            if (InstanceHandler.TryGetInstance(out UpgradeShopView shopView) && shopView.transform.parent == targetCanvas.transform)
-                _rootPanel.transform.SetSiblingIndex(shopView.transform.GetSiblingIndex());
-
-            var rootRt = _rootPanel.GetComponent<RectTransform>();
-            rootRt.anchorMin = new Vector2(0f, 0f);
-            rootRt.anchorMax = new Vector2(0f, 0f);
-            rootRt.pivot = new Vector2(0f, 0f);
-            rootRt.anchoredPosition = new Vector2(20f, 122f);
-            rootRt.sizeDelta = new Vector2(RadarPixelSize + 8f, RadarPixelSize + 28f);
-
-            var frameImg = _rootPanel.GetComponent<Image>();
-            frameImg.color = new Color(0.055f, 0.072f, 0.105f, 0.90f);
-            frameImg.raycastTarget = false;
-
-            // 2px Cyan top strip
-            var accent = new GameObject("AccentT", typeof(RectTransform), typeof(Image));
-            accent.transform.SetParent(_rootPanel.transform, false);
-            var aRt = accent.GetComponent<RectTransform>();
-            aRt.anchorMin = new Vector2(0f, 1f);
-            aRt.anchorMax = new Vector2(1f, 1f);
-            aRt.pivot = new Vector2(0.5f, 1f);
-            aRt.anchoredPosition = Vector2.zero;
-            aRt.sizeDelta = new Vector2(0f, 2f);
-            var aImg = accent.GetComponent<Image>();
-            aImg.color = new Color(0.22f, 0.74f, 0.97f, 1f);
-            aImg.raycastTarget = false;
-
-            // Header bar (22px)
-            var headerGo = new GameObject("HeaderText", typeof(RectTransform), typeof(TextMeshProUGUI));
-            headerGo.transform.SetParent(_rootPanel.transform, false);
-            var hRt = headerGo.GetComponent<RectTransform>();
-            hRt.anchorMin = new Vector2(0f, 1f);
-            hRt.anchorMax = new Vector2(1f, 1f);
-            hRt.pivot = new Vector2(0.5f, 1f);
-            hRt.anchoredPosition = new Vector2(0f, -3f);
-            hRt.sizeDelta = new Vector2(-12f, 20f);
-            _headerText = headerGo.GetComponent<TextMeshProUGUI>();
-            if (_font != null) _headerText.font = _font;
-            _headerText.fontSize = 11.5f;
-            _headerText.fontStyle = FontStyles.Bold;
-            _headerText.alignment = TextAlignmentOptions.Left;
-            _headerText.color = new Color(0.76f, 0.88f, 0.98f);
-            _headerText.raycastTarget = false;
-            UpdateHeaderLabel();
-
-            // Masked radar viewport (186 x 186)
-            var viewport = new GameObject("RadarViewport", typeof(RectTransform), typeof(RectMask2D));
-            viewport.transform.SetParent(_rootPanel.transform, false);
-            var vpRt = viewport.GetComponent<RectTransform>();
-            vpRt.anchorMin = new Vector2(0.5f, 0f);
-            vpRt.anchorMax = new Vector2(0.5f, 0f);
-            vpRt.pivot = new Vector2(0.5f, 0f);
-            vpRt.anchoredPosition = new Vector2(0f, 4f);
-            vpRt.sizeDelta = new Vector2(RadarPixelSize, RadarPixelSize);
-
-            // UV-scrolled procedural biome ring map
-            var mapGo = new GameObject("BiomeMap", typeof(RectTransform), typeof(RawImage));
-            mapGo.transform.SetParent(viewport.transform, false);
-            var mapRt = mapGo.GetComponent<RectTransform>();
-            mapRt.anchorMin = Vector2.zero;
-            mapRt.anchorMax = Vector2.one;
-            mapRt.offsetMin = Vector2.zero;
-            mapRt.offsetMax = Vector2.zero;
-            _mapImage = mapGo.GetComponent<RawImage>();
-            _mapImage.raycastTarget = false;
-
-            // Subtle N indicator at top center of viewport
-            var northGo = new GameObject("NorthTag", typeof(RectTransform), typeof(TextMeshProUGUI));
-            northGo.transform.SetParent(viewport.transform, false);
-            var nRt = northGo.GetComponent<RectTransform>();
-            nRt.anchorMin = new Vector2(0.5f, 1f);
-            nRt.anchorMax = new Vector2(0.5f, 1f);
-            nRt.pivot = new Vector2(0.5f, 1f);
-            nRt.anchoredPosition = new Vector2(0f, -2f);
-            nRt.sizeDelta = new Vector2(20f, 14f);
-            var nTmp = northGo.GetComponent<TextMeshProUGUI>();
-            if (_font != null) nTmp.font = _font;
-            nTmp.text = "N";
-            nTmp.fontSize = 10.5f;
-            nTmp.fontStyle = FontStyles.Bold;
-            nTmp.alignment = TextAlignmentOptions.Center;
-            nTmp.color = new Color(0.85f, 0.92f, 1f, 0.72f);
-            nTmp.raycastTarget = false;
-
-            // Pooled blips (zero runtime allocations)
-            _baseBlip = CreateBlip(viewport.transform, "BaseBlip", 10f, new Color(0.98f, 0.70f, 0.16f, 1f), 45f);
-
-            _relayBlips.Clear();
-            for (int i = 0; i < 6; i++)
+            Canvas canvas = InstanceHandler.TryGetInstance(out HUDView hud) ? hud.GetComponentInParent<Canvas>() : null;
+            if (!canvas) canvas = FindAnyObjectByType<Canvas>();
+            if (!canvas) return;
+            var shader = Resources.Load<Shader>("WorkshopRadar");
+            if (!shader)
             {
-                var rBlip = CreateBlip(viewport.transform, $"RelayBlip_{i}", 7.5f, new Color(0.20f, 0.92f, 1.00f, 1f), 45f);
-                rBlip.gameObject.SetActive(false);
-                _relayBlips.Add(rBlip);
+                Debug.LogError("Radarul nu a găsit shaderul WorkshopRadar.", this);
+                return;
             }
+            _material = new Material(shader) { name = "Workshop radar", hideFlags = HideFlags.DontSave };
 
-            _droneBlips.Clear();
-            for (int i = 0; i < 12; i++)
-            {
-                var dBlip = CreateBlip(viewport.transform, $"DroneBlip_{i}", 5.5f, new Color(0.32f, 0.96f, 0.62f, 0.95f), 0f);
-                dBlip.gameObject.SetActive(false);
-                _droneBlips.Add(dBlip);
-            }
+            // A nested canvas keeps the moving markers from rebatching the rest of the HUD.
+            _rootPanel = new GameObject("Radar", typeof(RectTransform), typeof(Canvas));
+            var root = (RectTransform)_rootPanel.transform;
+            root.SetParent(canvas.transform, false);
+            root.anchorMin = root.anchorMax = root.pivot = Vector2.zero;
+            root.anchoredPosition = new Vector2(18f, 16f);
+            root.sizeDelta = new Vector2(Diameter, Diameter + 24f);
+            if (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.transform.parent == canvas.transform)
+                root.SetSiblingIndex(shop.transform.GetSiblingIndex());
 
-            _meteorBlip = CreateBlip(viewport.transform, "MeteorBlip", 10f, new Color(1.00f, 0.88f, 0.22f, 1f), 45f);
-            _meteorImg = _meteorBlip.GetComponent<Image>();
-            _meteorBlip.gameObject.SetActive(false);
+            var map = CreateSymbol(root, "Cadran", Symbol.Map, Diameter, Color.white);
+            map.anchorMin = map.anchorMax = new Vector2(0.5f, 1f);
+            map.pivot = new Vector2(0.5f, 1f);
+            map.anchoredPosition = Vector2.zero;
 
-            _forestObjectiveBlip = CreateBlip(viewport.transform, "ForestObjective", 9f, new Color(0.68f, 0.90f, 1f), 45f);
-            _forestObjectiveBlip.gameObject.SetActive(false);
+            _baseBlip = CreateSymbol(map, "Bază", Symbol.Base, 21f, WorkshopUI.Honey);
+            _baseBearing = CreateSymbol(map, "Direcție bază", Symbol.Bearing, 11f, WorkshopUI.Honey);
+            Color relayColor = new Color32(143, 213, 230, 255);
+            for (int i = 0; i < _relays.Length; i++)
+                _relays[i] = CreateSymbol(map, $"Releu {i + 1}", Symbol.Relay, 16f, relayColor);
+            for (int i = 0; i < _drones.Length; i++)
+                _drones[i] = CreateSymbol(map, $"Dronă {i + 1}", Symbol.Drone, 13f, WorkshopUI.Mint);
 
-            // Player directional marker (bright white square + forward cyan nose)
-            _playerBlip = CreateBlip(viewport.transform, "PlayerBlip", 8.5f, Color.white, 0f);
-            var nose = CreateBlip(_playerBlip, "PlayerNose", 5f, new Color(0.28f, 0.92f, 1.00f, 1f), 45f);
-            nose.anchoredPosition = new Vector2(0f, 4.5f);
+            Color eventColor = new Color32(255, 167, 107, 255);
+            _meteorBlip = CreateSymbol(map, "Meteorit", Symbol.Meteor, 22f, eventColor);
+            _meteorBearing = CreateSymbol(map, "Direcție meteorit", Symbol.Bearing, 11f, eventColor);
+            _forestObjectiveBlip = CreateSymbol(map, "Obiectiv", Symbol.Objective, 24f, ObjectiveColor);
+            _objectiveBearing = CreateSymbol(map, "Direcție obiectiv", Symbol.Bearing, 11f, ObjectiveColor);
+            _playerBlip = CreateSymbol(map, "Jucător", Symbol.Player, 22f, WorkshopUI.Cream);
+
+            MakeLabel(map, "Nord", "N", new Vector2(0.5f, 0.95f), new Vector2(25f, 20f), 16f, WorkshopUI.Cream);
+            var legend = new GameObject("Scară", typeof(RectTransform), typeof(Image));
+            var legendRect = (RectTransform)legend.transform;
+            legendRect.SetParent(root, false);
+            legendRect.anchorMin = legendRect.anchorMax = new Vector2(0.5f, 0f);
+            legendRect.pivot = new Vector2(0.5f, 0f);
+            legendRect.sizeDelta = new Vector2(124f, 26f);
+            var surface = legend.GetComponent<Image>();
+            surface.color = WorkshopUI.Panel;
+            surface.raycastTarget = false;
+            WorkshopUI.Round(surface);
+            _rangeLabel = MakeLabel(legendRect, "Rază", Labels[_scaleIndex], new Vector2(0.63f, 0.5f), new Vector2(75f, 26f), 18f, WorkshopUI.Cream);
+            MakeLabel(legendRect, "Unitate", "Rază", new Vector2(0.22f, 0.5f), new Vector2(48f, 26f), 15f, WorkshopUI.Muted);
+
+            RefreshRadarBlips();
         }
 
-        private void UpdateHeaderLabel()
+        private RectTransform CreateSymbol(Transform parent, string label, Symbol symbol, float size, Color tint)
         {
-            if (_headerText == null) return;
-            string scaleName = RangeLabels[Mathf.Clamp(_scaleIndex, 0, RangeLabels.Length - 1)];
-            _headerText.text = $"RADAR  •  <color=#38BDF8>{scaleName}</color>   <color=#94A3B8>[M]</color>";
+            var obj = new GameObject(label, typeof(RectTransform), typeof(RawImage));
+            var rect = (RectTransform)obj.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
+            rect.sizeDelta = Vector2.one * size;
+            var graphic = obj.GetComponent<RawImage>();
+            graphic.material = _material;
+            graphic.color = tint;
+            graphic.maskable = false;
+            graphic.raycastTarget = false;
+            // Each offset selects a different analytic silhouette on the same batched material.
+            graphic.uvRect = new Rect(2f * (int)symbol, 0f, 1f, 1f);
+            return rect;
         }
 
-        private void RebuildBiomeTexture(int piercingTier)
+        private static TMP_Text MakeLabel(Transform parent, string name, string text, Vector2 anchor, Vector2 size, float fontSize, Color color)
         {
-            _lastPaintedPiercingTier = piercingTier;
-
-            if (_mapTexture == null)
-            {
-                _mapTexture = new Texture2D(MapTexSize, MapTexSize, TextureFormat.RGBA32, false)
-                {
-                    wrapMode = TextureWrapMode.Clamp,
-                    filterMode = FilterMode.Bilinear
-                };
-                if (_mapImage != null)
-                    _mapImage.texture = _mapTexture;
-            }
-
-            Color32[] pixels = new Color32[MapTexSize * MapTexSize];
-            float half = MapTexSize * 0.5f;
-            float metersPerPixel = (MapHalfExtentMeters * 2f) / MapTexSize;
-
-            Color bgVoid = new(0.04f, 0.055f, 0.085f, 1f);
-            Color lockedTint = new(0.38f, 0.20f, 0.22f, 1f);
-
-            for (int y = 0; y < MapTexSize; y++)
-            {
-                float dz = (y - half + 0.5f) * metersPerPixel;
-                for (int x = 0; x < MapTexSize; x++)
-                {
-                    float dx = (x - half + 0.5f) * metersPerPixel;
-                    float r = Mathf.Sqrt(dx * dx + dz * dz);
-
-                    Color c = bgVoid;
-                    if (r <= BiomeRingCatalog.WorldOuterRadius + 16f)
-                    {
-                        var ring = BiomeRingCatalog.GetAtDistance(r);
-                        bool unlocked = piercingTier >= ring.RequiredPiercingTier;
-                        c = ring.GroundTint * (unlocked ? 0.85f : 0.42f);
-                        if (!unlocked)
-                            c = Color.Lerp(c, lockedTint, 0.28f);
-
-                        // Subtle forest depth bands at 55m & 110m
-                        if (ring.RingNumber == 1 && (Mathf.Abs(r - 55f) < 5f || Mathf.Abs(r - 110f) < 5f))
-                            c = Color.Lerp(c, ring.FrontierGlowColor, 0.28f);
-
-                        // Crisp glowing frontier ring borders
-                        if (ring.RingNumber > 1 && Mathf.Abs(r - ring.InnerRadius) < 11f)
-                        {
-                            Color edge = unlocked ? ring.FrontierGlowColor : new Color(0.92f, 0.26f, 0.22f);
-                            c = Color.Lerp(c, edge, 0.82f);
-                        }
-
-                        // Outer planetary rim
-                        if (Mathf.Abs(r - BiomeRingCatalog.WorldOuterRadius) < 14f)
-                            c = Color.Lerp(c, new Color(0.88f, 0.34f, 1.00f), 0.85f);
-
-                        // Subtle tactical crosshair axes
-                        if (Mathf.Abs(dx) < 5.5f || Mathf.Abs(dz) < 5.5f)
-                            c = Color.Lerp(c, new Color(0.55f, 0.72f, 0.88f), 0.10f);
-                    }
-
-                    c.a = 1f;
-                    pixels[y * MapTexSize + x] = c;
-                }
-            }
-
-            _mapTexture.SetPixels32(pixels);
-            _mapTexture.Apply(false, false);
+            var obj = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            var rect = (RectTransform)obj.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = rect.anchorMax = anchor;
+            rect.sizeDelta = size;
+            rect.anchoredPosition = Vector2.zero;
+            var label = obj.GetComponent<TextMeshProUGUI>();
+            label.font = WorkshopUI.BodyFont;
+            label.fontSize = fontSize;
+            label.color = color;
+            label.raycastTarget = false;
+            label.alignment = TextAlignmentOptions.Center;
+            label.text = text;
+            return label;
         }
 
         private void RefreshRadarBlips()
         {
-            Vector3 center = ProceduralWorldRings.Instance != null
-                ? ProceduralWorldRings.Instance.WorldCenter
-                : Vector3.zero;
-
-            bool hasPlayer = PlayerSuck.LocalInstance != null;
-            Vector3 playerPos = hasPlayer ? PlayerSuck.LocalInstance.transform.position : center;
-            float playerYaw = hasPlayer ? PlayerSuck.LocalInstance.transform.eulerAngles.y : 0f;
-
-            float viewRange = RangePresets[Mathf.Clamp(_scaleIndex, 0, RangePresets.Length - 1)];
-            bool planetOverview = (_scaleIndex == RangePresets.Length - 1);
-            Vector3 radarOrigin = planetOverview ? center : playerPos;
-
-            // Update hardware UV window on the procedural biome texture
-            if (_mapImage != null)
-            {
-                float fullDiameter = MapHalfExtentMeters * 2f;
-                float uvHalf = Mathf.Clamp(viewRange / fullDiameter, 0.02f, 0.5f);
-                float relX = (radarOrigin.x - center.x) / fullDiameter + 0.5f;
-                float relZ = (radarOrigin.z - center.z) / fullDiameter + 0.5f;
-                _mapImage.uvRect = new Rect(relX - uvHalf, relZ - uvHalf, uvHalf * 2f, uvHalf * 2f);
-            }
-
-            float halfPx = RadarPixelSize * 0.5f;
-
-            // Base blip (clamped to rim so you always know which direction Base is!)
-            PlaceBlip(_baseBlip, center, radarOrigin, viewRange, halfPx, clampToRim: true);
-
-            Vector3 destination = default;
-            var expedition = ForestExpedition.Instance;
-            bool showObjective = expedition != null && expedition.TryGetObjectivePosition(out destination);
-            if (!showObjective && CopperExpedition.Instance != null)
-                showObjective = CopperExpedition.Instance.TryGetObjectivePosition(out destination);
-            if (!showObjective && GoldExpedition.Instance != null)
-                showObjective = GoldExpedition.Instance.TryGetObjectivePosition(out destination);
-            if (!showObjective && CrystalExpedition.Instance != null)
-                showObjective = CrystalExpedition.Instance.TryGetObjectivePosition(out destination);
-            if (!showObjective && CoreExpedition.Instance != null)
-                showObjective = CoreExpedition.Instance.TryGetObjectivePosition(out destination);
-            if (_forestObjectiveBlip.gameObject.activeSelf != showObjective)
-                _forestObjectiveBlip.gameObject.SetActive(showObjective);
-            if (showObjective)
-                PlaceBlip(_forestObjectiveBlip, destination, radarOrigin, viewRange, halfPx, clampToRim: true);
-
-            // Player blip + heading arrow
-            PlaceBlip(_playerBlip, playerPos, radarOrigin, viewRange, halfPx, clampToRim: true);
-            if (_playerBlip != null)
-                _playerBlip.localRotation = Quaternion.Euler(0f, 0f, -playerYaw);
-
-            // Live Harvest Drones
-            _dronePosScratch.Clear();
-            if (DroneFleetManager.Instance != null)
-                DroneFleetManager.Instance.FillActivePositions(_dronePosScratch);
-
-            for (int i = 0; i < _droneBlips.Count; i++)
-            {
-                bool active = i < _dronePosScratch.Count;
-                if (_droneBlips[i].gameObject.activeSelf != active)
-                    _droneBlips[i].gameObject.SetActive(active);
-                if (active)
-                    PlaceBlip(_droneBlips[i], _dronePosScratch[i], radarOrigin, viewRange, halfPx, clampToRim: false);
-            }
-
-            // Deployed Field Relays
-            IReadOnlyList<Vector3> relays = FieldRelayManager.Instance != null ? FieldRelayManager.Instance.RelayPositions : null;
-            int relayCount = relays != null ? relays.Count : 0;
-            for (int i = 0; i < _relayBlips.Count; i++)
-            {
-                bool active = i < relayCount;
-                if (_relayBlips[i].gameObject.activeSelf != active)
-                    _relayBlips[i].gameObject.SetActive(active);
-                if (active)
-                    PlaceBlip(_relayBlips[i], relays[i], radarOrigin, viewRange, halfPx, clampToRim: true);
-            }
-
-            // Golden Supply Meteor (pulsing gold star, clamped to edge when out of local range)
-            var events = WorldEventManager.Instance;
-            bool hasMeteor = events != null && events.HasActiveMeteor;
-            if (_meteorBlip != null)
-            {
-                if (_meteorBlip.gameObject.activeSelf != hasMeteor)
-                    _meteorBlip.gameObject.SetActive(hasMeteor);
-                if (hasMeteor)
-                {
-                    PlaceBlip(_meteorBlip, events.ActiveMeteorPosition, radarOrigin, viewRange, halfPx, clampToRim: true);
-                    float pulse = 0.85f + 0.35f * Mathf.Sin(Time.unscaledTime * 7f);
-                    _meteorBlip.localScale = Vector3.one * pulse;
-                    if (_meteorImg != null)
-                        _meteorImg.color = Color.Lerp(new Color(1f, 0.72f, 0.12f), new Color(1f, 0.96f, 0.55f), 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 9f));
-                }
-            }
+            RefreshObjective();
+            DrawRadar();
         }
 
-        private static void PlaceBlip(RectTransform rt, Vector3 worldPos, Vector3 radarOrigin, float rangeMeters, float halfPx, bool clampToRim)
+        private void RefreshObjective()
         {
-            if (rt == null) return;
-            float nx = (worldPos.x - radarOrigin.x) / rangeMeters;
-            float nz = (worldPos.z - radarOrigin.z) / rangeMeters;
+            _hasObjective = ExpeditionJournal.TryGetFieldObjective(out var mission) && mission.HasTarget;
+            if (_hasObjective) _destination = mission.Position;
+        }
 
-            if (clampToRim)
+        private void DrawRadar()
+        {
+            if (!_material) return;
+            var player = PlayerSuck.LocalInstance;
+            Vector3 center = ProceduralWorldRings.Instance != null ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero;
+            Vector3 playerPos = player ? player.transform.position : center;
+            bool overview = _scaleIndex == Ranges.Length - 1;
+            Vector2 originGoal = overview ? Plane(center) : Plane(playerPos);
+            Vector2 playerPlane = Plane(playerPos);
+            bool fastTravel = !overview && (playerPlane - _lastPlayerPosition).sqrMagnitude > 100f * 100f;
+            _lastPlayerPosition = playerPlane;
+            bool reducedMotion = WorkshopUI.ReducedMotion;
+            float delta = Time.unscaledDeltaTime;
+
+            if (_snapView || reducedMotion)
             {
-                float maxAxis = Mathf.Max(Mathf.Abs(nx), Mathf.Abs(nz));
-                if (maxAxis > 0.92f)
-                {
-                    nx = (nx / maxAxis) * 0.92f;
-                    nz = (nz / maxAxis) * 0.92f;
-                }
+                _range = Ranges[_scaleIndex];
+                _origin = originGoal;
+                _rangeVelocity = 0f;
+                _snapView = false;
             }
             else
             {
-                bool inBounds = Mathf.Abs(nx) <= 1.02f && Mathf.Abs(nz) <= 1.02f;
-                if (rt.gameObject.activeSelf != inBounds)
-                    rt.gameObject.SetActive(inBounds);
-                if (!inBounds) return;
+                _range = Mathf.SmoothDamp(_range, Ranges[_scaleIndex], ref _rangeVelocity, 0.085f, Mathf.Infinity, delta);
+                _origin = fastTravel ? originGoal : Vector2.Lerp(_origin, originGoal, 1f - Mathf.Exp(-18f * delta));
             }
 
-            rt.anchoredPosition = new Vector2(nx * halfPx, nz * halfPx);
+            Vector2 localCenter = _origin - Plane(center);
+            _material.SetVector(ViewId, new Vector4(localCenter.x, localCenter.y, _range, FaceRadius));
+            UpdateBands();
+
+            Place(_baseBlip, center, true, _baseBearing);
+            SetShown(_forestObjectiveBlip, _hasObjective);
+            if (_hasObjective) Place(_forestObjectiveBlip, _destination, true, _objectiveBearing);
+            else SetShown(_objectiveBearing, false);
+
+            var events = WorldEventManager.Instance;
+            bool meteor = events != null && events.HasActiveMeteor;
+            if (meteor && !_meteorBlip.gameObject.activeSelf) _meteorAcquiredAt = Time.unscaledTime;
+            SetShown(_meteorBlip, meteor);
+            if (meteor) Place(_meteorBlip, events.ActiveMeteorPosition, true, _meteorBearing);
+            else SetShown(_meteorBearing, false);
+            float phase = Time.unscaledTime * (Mathf.PI * 2f / 6f);
+            float acquisition = Mathf.Clamp01((Time.unscaledTime - _meteorAcquiredAt) / 0.3f);
+            _material.SetVector(SweepId, reducedMotion ? Vector4.zero :
+                new Vector4(Mathf.Sin(phase), Mathf.Cos(phase), 1f, acquisition));
+
+            _dronePositions.Clear();
+            if (DroneFleetManager.Instance != null) DroneFleetManager.Instance.FillActivePositions(_dronePositions);
+            for (int i = 0; i < _drones.Length; i++)
+            {
+                if (i < _dronePositions.Count) Place(_drones[i], _dronePositions[i], false);
+                else SetShown(_drones[i], false);
+            }
+            var relays = FieldRelayManager.Instance != null ? FieldRelayManager.Instance.RelayPositions : null;
+            for (int i = 0; i < _relays.Length; i++)
+            {
+                if (relays != null && i < relays.Count) Place(_relays[i], relays[i], false);
+                else SetShown(_relays[i], false);
+            }
+
+            SetShown(_playerBlip, player);
+            if (player)
+            {
+                Place(_playerBlip, playerPos, true);
+                _playerBlip.localRotation = Quaternion.Euler(0f, 0f, -player.transform.eulerAngles.y);
+            }
         }
 
-        private static RectTransform CreateBlip(Transform parent, string name, float size, Color color, float rotZ)
+        private void UpdateBands()
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(size, size);
-            rt.localRotation = Quaternion.Euler(0f, 0f, rotZ);
-            var img = go.GetComponent<Image>();
-            img.color = color;
-            img.raycastTarget = false;
-            return rt;
+            int tier = PlayerUpgrades.PiercingTier;
+            if (tier == _paintedTier) return;
+            _paintedTier = tier;
+            for (int i = 0; i < _bands.Length; i++)
+            {
+                var biome = BiomeRingCatalog.GetByIndex(i);
+                bool unlocked = tier >= biome.RequiredPiercingTier;
+                var fill = Color.Lerp(WorkshopUI.Ink, biome.GroundTint, unlocked ? 0.66f : 0.26f);
+                var edge = Color.Lerp(WorkshopUI.Muted, biome.FrontierGlowColor, unlocked ? 0.47f : 0.21f);
+                _bands[i] = new Vector4(fill.r, fill.g, fill.b, biome.OuterRadius);
+                _borders[i] = new Vector4(edge.r, edge.g, edge.b, unlocked ? 0.8f : 0.38f);
+            }
+            _material.SetVectorArray(BandsId, _bands);
+            _material.SetVectorArray(BordersId, _borders);
+        }
+
+        private static Vector2 Plane(Vector3 position) => new Vector2(position.x, position.z);
+
+        private void Place(RectTransform marker, Vector3 position, bool keepAtEdge, RectTransform bearing = null)
+        {
+            Vector2 offset = (Plane(position) - _origin) * (MapRadius / _range);
+            float limit = MapRadius - marker.sizeDelta.x * 0.36f;
+            bool onEdge = offset.sqrMagnitude > limit * limit;
+            SetShown(marker, !onEdge || keepAtEdge);
+            if (bearing) SetShown(bearing, onEdge);
+            if (onEdge)
+            {
+                if (!keepAtEdge) return;
+                Vector2 direction = offset.normalized;
+                offset = direction * limit;
+                if (bearing)
+                {
+                    bearing.anchoredPosition = direction * (MapRadius + 1f);
+                    bearing.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg);
+                }
+            }
+            marker.anchoredPosition = offset;
+        }
+
+        private static void SetShown(RectTransform rect, bool show)
+        {
+            if (rect.gameObject.activeSelf != show) rect.gameObject.SetActive(show);
         }
     }
 }

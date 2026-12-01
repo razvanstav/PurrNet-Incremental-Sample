@@ -70,28 +70,30 @@ namespace ProgressiveSample
 
             if (!isOwner) return;
 
-            ClampToWorldBoundary();
+            ClampToWorldBoundary(_rb);
             HandleTravelHotkeys();
         }
 
-        private void ClampToWorldBoundary()
+        internal static void ClampToWorldBoundary(Rigidbody body)
         {
-            if (_rb == null) return;
+            if (body == null) return;
             Vector3 center = ProceduralWorldRings.Instance != null
                 ? ProceduralWorldRings.Instance.WorldCenter
                 : Vector3.zero;
-            Vector2 offset = new(_rb.position.x - center.x, _rb.position.z - center.z);
+            Vector2 offset = new(body.position.x - center.x, body.position.z - center.z);
             float maxR = BiomeRingCatalog.AccessibleRadius;
+            // The border coordinate belongs to the next biome. Stop just inside the open ring.
+            if (maxR < BiomeRingCatalog.WorldOuterRadius) maxR -= .01f;
             if (offset.sqrMagnitude > maxR * maxR)
             {
                 offset = offset.normalized * maxR;
-                _rb.position = new Vector3(center.x + offset.x, _rb.position.y, center.z + offset.y);
+                body.position = new Vector3(center.x + offset.x, body.position.y, center.z + offset.y);
             }
         }
 
         private void HandleTravelHotkeys()
         {
-            if (CoreVictoryUI.BlocksGameInput) return;
+            if (WorkshopUI.MenuOpen) return;
             var kb = Keyboard.current;
             if (kb == null) return;
             bool toQuarry = kb.digit2Key.wasPressedThisFrame;
@@ -101,11 +103,6 @@ namespace ProgressiveSample
             bool toCore = kb.digit6Key.wasPressedThisFrame;
             if (!toQuarry && !toGold && !toCrystal && !toMeteorite && !toCore && !kb.hKey.wasPressedThisFrame) return;
             if (Time.unscaledTime - _lastRecallTime < 1.5f) return;
-
-            bool menuOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
-                            (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
-            if (menuOpen) return;
 
             Vector3 center = ProceduralWorldRings.Instance != null
                 ? ProceduralWorldRings.Instance.WorldCenter

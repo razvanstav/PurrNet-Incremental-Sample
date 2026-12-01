@@ -24,7 +24,6 @@ namespace ProgressiveSample
 
         private readonly Queue<TextMeshPro> _pool = new();
         private readonly List<ActivePopup> _active = new();
-        private TMP_FontAsset _cachedFont;
         private Camera _mainCam;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -42,7 +41,6 @@ namespace ProgressiveSample
             }
 
             Instance = this;
-            ResolveFont();
             for (int i = 0; i < 24; i++)
                 _pool.Enqueue(CreateInstance());
         }
@@ -53,20 +51,12 @@ namespace ProgressiveSample
                 Instance = null;
         }
 
-        private void ResolveFont()
-        {
-            var anyTmp = FindFirstObjectByType<TMP_Text>();
-            if (anyTmp != null && anyTmp.font != null)
-                _cachedFont = anyTmp.font;
-        }
-
         private TextMeshPro CreateInstance()
         {
             var go = new GameObject("FloatingPopup3D");
             go.transform.SetParent(transform, false);
             var tmp = go.AddComponent<TextMeshPro>();
-            if (_cachedFont != null)
-                tmp.font = _cachedFont;
+            if (WorkshopUI.BodyFont) tmp.font = WorkshopUI.BodyFont;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.fontSize = 4.2f;
             tmp.fontStyle = FontStyles.Bold;
@@ -78,7 +68,7 @@ namespace ProgressiveSample
 
         public static void Spawn(Vector3 worldPos, string message, Color color, float scale = 1f, float duration = 1.05f)
         {
-            if (Instance == null) return;
+            if (Instance == null || WorkshopUI.MenuOpen) return;
             Instance.SpawnInternal(worldPos, message, color, scale, duration);
         }
 

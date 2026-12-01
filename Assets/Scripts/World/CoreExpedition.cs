@@ -7,26 +7,30 @@ namespace ProgressiveSample
     [Serializable]
     public sealed class CoreExpeditionState
     {
+        public double meteoriteDelivered;
         public double matter;
         public bool regulatorInstalled;
         public int resonators;
         public int seals;
         public float shipmentSeconds;
         public bool won;
+        public bool victoryPromptPending;
     }
 
     public sealed class CoreExpedition : MonoBehaviour
     {
         public static CoreExpedition Instance { get; private set; }
         public const int ResonatorCount = 3;
+        public const int MeteoriteDeliveryGoal = 15000;
+        private const int LegacyMeteoriteDeliveryGoal = 12000;
         internal const float ShipmentDuration = 24f;
         private static readonly Vector3[] ResonatorOffsets = { new(7, 0, 1840), new(-8, 0, 2080), new(6, 0, 2300) };
         private static readonly Vector3[] SealOffsets = { new(-4.4f, 0, -4.1f), new(4.4f, 0, -4.1f), new(0, 0, -6.5f) };
         private static readonly (int Matter, int Coils, int Ingots, int Capacitors)[] Bills =
         {
-            (6000, 120, 35, 40),
-            (18000, 240, 65, 75),
-            (42000, 420, 120, 145)
+            (10000, 190, 55, 65),
+            (30000, 380, 100, 120),
+            (66000, 660, 190, 230)
         };
         private static readonly Color Signal = new(.35f, 1f, .86f);
 
@@ -44,17 +48,22 @@ namespace ProgressiveSample
         private float _victoryAt = float.PositiveInfinity;
         private float _nextOreScan;
         private BaseMineable _nearestOre;
+        private ResourceType _oreScanType;
         private Vector3 _oreScanOrigin;
         private readonly Collider[] _nearby = new Collider[96];
         private int _resourceMask;
 
         public bool Open => CrystalExpedition.Instance != null && CrystalExpedition.Instance.MeteoriteUnlocked;
+        public bool DrillMaterialsReady => _state.meteoriteDelivered >= MeteoriteDeliveryGoal;
+        public string MeteoriteProgress => $"{Math.Floor(_state.meteoriteDelivered):0}/{MeteoriteDeliveryGoal} meteorit livrat";
         public bool Won => _state.won;
         public bool FragmentHome => _state.seals == ResonatorCount && _state.shipmentSeconds >= ShipmentDuration;
         internal bool Shipping => _state.seals == ResonatorCount && !FragmentHome;
         public bool AcceptsMatter => Open && _state.seals < ResonatorCount;
         public double StoredMatter => _state.matter;
         public Vector3 EntryPosition => _center + Vector3.forward * 1608f;
+        internal Vector3 ImpactSurveyPosition => _center + new Vector3(7.5f, 0,
+            BiomeRingCatalog.GetByResource(ResourceType.Meteorite).InnerRadius + 14f);
         public Vector3 RegulatorPosition => EntryPosition + Vector3.left * 5f;
         public Vector3 ReactorPosition => _center + Vector3.forward * 2450f;
         public Vector3 SeedPosition => _center + new Vector3(4.3f, 0, -3.2f);
@@ -76,7 +85,7 @@ namespace ProgressiveSample
         {
             var anchors = new Vector3[ResonatorCount];
             for (int i = 0; i < anchors.Length; i++) anchors[i] = ResonatorPosition(i);
-            _art = new CoreFinaleLandmark(transform, RegulatorPosition, anchors, ReactorPosition);
+            _art = new CoreFinaleLandmark(this, RegulatorPosition, anchors, ReactorPosition);
             _art.BuildSeed(SeedPosition);
             _art.BuildSeals(new[] { SealPosition(0), SealPosition(1), SealPosition(2) });
             AddTarget("Regulator", RegulatorPosition, 2.4f, -1);
@@ -103,6 +112,8 @@ namespace ProgressiveSample
         {
             var player = PlayerSuck.LocalInstance;
             if (!Open || !player) return;
+            _art?.Animate(player.transform.position, _state.resonators, _state.seals,
+                (float)(_state.meteoriteDelivered / MeteoriteDeliveryGoal));
             if (AcceptsMatter && Time.time >= _nextUnload && IsReceiverNear(player.transform.position))
             {
                 _nextUnload = Time.time + .2f;
@@ -113,7 +124,7 @@ namespace ProgressiveSample
                 _relayRoute ??= BuildRoute();
                 _state.shipmentSeconds = Mathf.Min(ShipmentDuration, _state.shipmentSeconds + Time.deltaTime);
                 _fragment.position = FlightPosition;
-                _fragment.Rotate(0, 86f * Time.deltaTime, 0);
+                if (!WorkshopUI.ReducedMotion) _fragment.Rotate(0, 86f * Time.deltaTime, 0);
                 if (FinalApproach && PlayerUpgrades.DroneCount == 0) AnimateFallbackCourier();
                 if (FragmentHome)
                 {
@@ -153,11 +164,26 @@ namespace ProgressiveSample
                 _state.matter = Math.Min(double.MaxValue, _state.matter + amount);
         }
 
-        internal void MoveLegacyMatter(EconomyManager economy)
+        internal void MoveLegacyMatter(EconomyManager economy, bool usesPreviousMeteoriteGoal)
         {
-            if (!AcceptsMatter || economy == null) return;
+            if (!Open || economy == null) return;
+            // A purchased drill or an installed regulator survives the introduction of the shipment.
+            if (PlayerUpgrades.PiercingTier >= 6 || _state.regulatorInstalled || _state.matter >= 1)
+                _state.meteoriteDelivered = MeteoriteDeliveryGoal;
+            else
+                _state.meteoriteDelivered = Math.Min(MeteoriteDeliveryGoal,
+                    Math.Max(_state.meteoriteDelivered, economy.GetSiloAmount(ResourceType.Meteorite)));
+            if (usesPreviousMeteoriteGoal && _state.meteoriteDelivered >= LegacyMeteoriteDeliveryGoal)
+                _state.meteoriteDelivered = MeteoriteDeliveryGoal;
+            if (!AcceptsMatter) return;
             ReceiveMatter(economy.TryConsumeResourceFromSilo(ResourceType.CoreMatter,
                 economy.GetSiloAmount(ResourceType.CoreMatter)));
+        }
+
+        internal void RecordMeteoriteDelivery(double accepted)
+        {
+            if (Open && !DrillMaterialsReady)
+                _state.meteoriteDelivered = Math.Min(MeteoriteDeliveryGoal, _state.meteoriteDelivered + accepted);
         }
 
         internal void Hit(int target, PlayerDash source)
@@ -228,6 +254,7 @@ namespace ProgressiveSample
                 position = SeedPosition;
                 if (!FragmentHome || FlatDistance(position, player.transform.position) > 3.5f) return;
                 _state.won = true;
+                _state.victoryPromptPending = true;
                 _victoryAt = Time.unscaledTime + 2.4f;
                 message = "Sămânța Colosului a prins viață";
             }
@@ -251,10 +278,66 @@ namespace ProgressiveSample
             FloatingTextManager.Spawn(point + Vector3.up * 2.4f, message, Signal, 1f, 1.5f);
         }
 
+        internal void AcknowledgeVictory()
+        {
+            if (!_state.victoryPromptPending) return;
+            _state.victoryPromptPending = false;
+            _victoryAt = float.PositiveInfinity;
+            SaveManager.Instance?.SaveGame();
+        }
+
         private static float FlatDistance(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+        internal MachineStatus ReadRegulator()
+        {
+            string stock = $"Materie stocată {MachineStatus.Quantity(StoredMatter)}";
+            if (_state.regulatorInstalled)
+                return new MachineStatus("Regulator cuantic", "", "Regulator activ", stock, WorkshopUI.Mint);
+            return StoredMatter >= 1
+                ? new MachineStatus("Regulator cuantic", "Dash", "Gata de pornire", stock, WorkshopUI.Honey)
+                : new MachineStatus("Regulator cuantic", "", "Așteaptă materie", $"Materie {Math.Floor(StoredMatter):0}/1", WorkshopUI.Muted);
+        }
+
+        internal MachineStatus ReadResonator(int index)
+        {
+            string title = $"Rezonator {index + 1}";
+            if (index < _state.resonators)
+                return new MachineStatus(title, "", "Alimentează reactorul", $"Rezonatoare active {_state.resonators}/{ResonatorCount}", WorkshopUI.Mint);
+            if (!_state.regulatorInstalled || index > _state.resonators)
+                return new MachineStatus(title, "", "Montaj blocat",
+                    !_state.regulatorInstalled ? "Pornește regulatorul cuantic" : $"Montează rezonatorul {_state.resonators + 1}", WorkshopUI.Muted);
+            var cost = Bills[index];
+            var econ = EconomyManager.Instance;
+            if (!econ) return new MachineStatus(title, "", "În așteptare", "", WorkshopUI.Muted);
+            if (StoredMatter < cost.Matter) return Missing("Materie", StoredMatter, cost.Matter);
+            if (econ.CopperCoils < cost.Coils) return Missing("Bobine", econ.CopperCoils, cost.Coils);
+            if (econ.GoldIngots < cost.Ingots) return Missing("Lingouri", econ.GoldIngots, cost.Ingots);
+            if (econ.PhotonicCapacitors < cost.Capacitors) return Missing("Condensatoare", econ.PhotonicCapacitors, cost.Capacitors);
+            return new MachineStatus(title, "Dash", "Gata de montaj", "Toate piesele sunt disponibile", WorkshopUI.Honey);
+
+            MachineStatus Missing(string part, double available, int required) =>
+                new MachineStatus(title, "", "Așteaptă materiale", $"{part} {Math.Floor(available):0}/{required}",
+                    WorkshopUI.Muted, (float)(available / required));
+        }
+
+        internal MachineStatus ReadReactor()
+        {
+            const string title = "Reactor cuantic";
+            if (Shipping)
+                return new MachineStatus(title, "H · Bază", "Expediază fragmentul",
+                    $"Sosește în {Mathf.CeilToInt(ShipmentDuration - _state.shipmentSeconds)} s", WorkshopUI.Mint, _state.shipmentSeconds / ShipmentDuration);
+            if (FragmentHome)
+                return new MachineStatus(title, "H · Bază", "Fragment livrat", "Destinație · Poiana de start", WorkshopUI.Mint, 1f);
+            if (_state.resonators < ResonatorCount)
+                return new MachineStatus(title, "", "Așteaptă alimentare", $"Rezonatoare active {_state.resonators}/{ResonatorCount}",
+                    WorkshopUI.Muted, _state.resonators / (float)ResonatorCount);
+            return new MachineStatus(title, "Dash", $"Sigilii deschise {_state.seals}/{ResonatorCount}", "Lovește sigiliul luminat",
+                WorkshopUI.Honey, _state.seals / (float)ResonatorCount);
+        }
 
         public bool IsLandmarkArea(Vector3 position, float padding = 0)
         {
+            if (ForestArtStyle.Detailed && FlatDistance(position, ImpactSurveyPosition) < 4.3f + padding) return true;
             if (FlatDistance(position, RegulatorPosition) < 5.2f + padding ||
                 FlatDistance(position, ReactorPosition) < 11.5f + padding) return true;
             for (int i = 0; i < ResonatorCount; i++)
@@ -280,19 +363,20 @@ namespace ProgressiveSample
 
         private readonly System.Collections.Generic.List<Collider> _targets = new();
 
-        private Vector3 FindOre(Vector3 from, Vector3 receiver)
+        private Vector3 FindOre(Vector3 from, Vector3 receiver, ResourceType resource = ResourceType.CoreMatter)
         {
             if (FlatDistance(from, receiver) > 55f) return receiver;
-            if (Time.time >= _nextOreScan || FlatDistance(_oreScanOrigin, from) > 8f)
+            if (Time.time >= _nextOreScan || _oreScanType != resource || FlatDistance(_oreScanOrigin, from) > 8f)
             {
                 _nextOreScan = Time.time + .5f;
+                _oreScanType = resource;
                 _oreScanOrigin = from;
                 _nearestOre = null;
                 float nearest = float.MaxValue;
                 int count = Physics.OverlapSphereNonAlloc(from, 34f, _nearby, _resourceMask);
                 for (int i = 0; i < count; i++)
                 {
-                    if (!_nearby[i].TryGetComponent(out BaseMineable mineable) || mineable.resourceType != ResourceType.CoreMatter)
+                    if (!_nearby[i].TryGetComponent(out BaseMineable mineable) || mineable.resourceType != resource)
                         continue;
                     float distance = (mineable.transform.position - from).sqrMagnitude;
                     if (distance >= nearest || mineable.currentHealth <= 0) continue;
@@ -303,73 +387,99 @@ namespace ProgressiveSample
             return _nearestOre && _nearestOre.isActiveAndEnabled ? _nearestOre.transform.position : receiver;
         }
 
-        private Vector3 Objective(PlayerSuck player, EconomyManager economy, out string instruction)
+        internal MissionObjective ReadMission(PlayerSuck player, EconomyManager economy)
         {
             Vector3 from = player.transform.position;
-            if (Won || FragmentHome || Shipping)
-            {
-                instruction = Won ? "Campanie încheiată · Poți continua să exploatezi planeta." :
-                    Shipping ? $"Ultimul fragment e pe drum · {Mathf.CeilToInt(ShipmentDuration - _state.shipmentSeconds)} s. [H] La bază." :
-                    "Fragmentul a ajuns · Dash în sămânța de lângă tocător.";
-                return SeedPosition;
-            }
+            if (Won)
+                return new MissionObjective(6, "Un lăstar în poiană",
+                    "Unde ai adus primul braț de lemne a crescut un lăstar. Drona încă face drumul dintre ateliere, dar acum are un copac la care să se întoarcă.",
+                    PlayerUpgrades.PiercingTier >= 6 ? "Poți continua să explorezi cele șase inele." :
+                        ExpeditionJournal.EntryRequirement(6), "Poiana de start", null, availableAtWorkshop: PlayerUpgrades.PiercingTier < 6);
+            if (FragmentHome || Shipping)
+                return new MissionObjective(6, "Înapoi la sămânță",
+                    "Releele pe care le-ai ridicat trec fragmentul din inel în inel. În poiana de start, sămânța Colosului îl așteaptă.",
+                    Shipping ? "Revino la bază cu [H] și așteaptă fragmentul." : "Atinge sămânța cu [Spațiu] pentru a o trezi.",
+                    "Sămânța de lângă tocător", SeedPosition, Shipping ? $"{Mathf.CeilToInt(ShipmentDuration - _state.shipmentSeconds)} s" : "");
             if (PlayerUpgrades.PiercingTier < 6)
             {
-                instruction = "Din meteorit finanțezi Penetrare VI [B]. Apoi [6] de la bază, spre Miez.";
-                return CrystalExpedition.Instance.MeteoriteEntryPosition;
-            }
-            if (FlatDistance(from, _center) < 9f)
-            {
-                instruction = "[6] Spre Miezul Cuantic.";
-                return EntryPosition;
+                bool ready = false;
+                string funds = "";
+                string budgetStep = "";
+                if (InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades))
+                {
+                    var def = upgrades.GetDefinition(UpgradeType.PiercingTier);
+                    var price = def.GetCostBig(upgrades.GetLevel(UpgradeType.PiercingTier));
+                    ready = economy.Credits >= price;
+                    funds = $"{ExpeditionJournal.CreditAmount(economy.Credits.Floor())} / {ExpeditionJournal.CreditAmount(price)} Cr";
+                    budgetStep = ready ? $"{ExpeditionJournal.CreditAmount(price)} Cr disponibile" :
+                        $"Mai ai de strâns {ExpeditionJournal.CreditAmount((price - economy.Credits).Ceiling())} Cr";
+                }
+                Vector3 entry = CrystalExpedition.Instance.MeteoriteEntryPosition;
+                string budgetAndShipment = $"{MeteoriteProgress}\n{funds}";
+                if (ready && DrillMaterialsReady)
+                    return new MissionObjective(5, "Trecerea către Miez", "Ai strâns destul pentru ultima treaptă de perforare. Din atelier, drumul duce până în inelul al șaselea.",
+                        "Cumpără Perforare T6 în [B] → Explorator.", "Explorator", null, funds, budgetStep, availableAtWorkshop: true);
+                bool deliver = player.currentCapacity >= player.maxCapacity || (!DrillMaterialsReady &&
+                    player.GetCarriedUnits(ResourceType.Meteorite) >= MeteoriteDeliveryGoal - _state.meteoriteDelivered);
+                bool inField = BiomeRingCatalog.GetAtDistance(FlatDistance(from, _center)).ResourceType == ResourceType.Meteorite;
+                Vector3 target = deliver ? _center : inField ? FindOre(from, _center + Quaternion.AngleAxis(1.7f, Vector3.up) * (from - _center), ResourceType.Meteorite) : entry;
+                return new MissionObjective(5, "Pietre căzute din cer", "Atelierul pregătește burghiul pentru Miez. Fiecare fragment de meteorit livrat prin tocător sau releu contează pentru comandă și poate fi vândut.",
+                    deliver ? "Livrează la un releu sau revino cu [H] la tocător." : FlatDistance(from, _center) <= 9f ?
+                    "Pleacă de la bază cu [5] și extrage meteorit." : "Extrage meteorit și du-l la tocător cu [H].",
+                    deliver ? "Tocătorul din poiană" : "Câmpul de meteoriți", target, budgetAndShipment,
+                    DrillMaterialsReady ? budgetStep : MeteoriteProgress, availableAtWorkshop: !deliver && FlatDistance(from, _center) <= 9f);
             }
             double carried = player.GetCarriedUnits(ResourceType.CoreMatter);
+            bool needsMatter = !_state.regulatorInstalled ? StoredMatter < 1 :
+                _state.resonators < ResonatorCount && StoredMatter < Bills[_state.resonators].Matter;
+            if (needsMatter && carried == 0 && player.currentCapacity >= player.maxCapacity)
+                return new MissionObjective(6, "Loc pentru materie", "Regulatorul și soclurile descarcă numai materie cuantică. Tocătorul primește celelalte materiale din rucsac.",
+                    "Descarcă rucsacul la tocător. [H] te aduce acasă.", "Tocătorul din poiană", _center);
+            if (FlatDistance(from, _center) <= 9f)
+                return new MissionObjective(6, "Ultima stație", "Dincolo de meteoriți se află regulatorul Miezului. De acolo poate porni ultima legătură cu poiana.",
+                    "Pleacă de la bază cu [6].", "Intrarea în Miez", EntryPosition, availableAtWorkshop: true);
             if (!_state.regulatorInstalled)
             {
-                bool mine = carried <= 0 && _state.matter < 1;
-                instruction = mine ? "Sparge un zăcământ și aspiră materia cuantică." :
-                    "Adu materia la regulator. Descarcă prin apropiere, apoi lovește-l cu dash.";
-                return mine ? FindOre(from, RegulatorPosition) : RegulatorPosition;
+                bool mine = carried + StoredMatter < 1;
+                return new MissionObjective(6, "Bătăile Miezului", "Un singur fragment ajunge pentru a porni regulatorul. Apoi lumina lui îți va arăta primul rezonator.",
+                    mine ? "Sparge un zăcământ și aspiră materia cuantică." : "Apropie-te de regulator și lovește-l cu [Spațiu].",
+                    mine ? "Zona regulatorului" : "Regulatorul", mine ? FindOre(from, RegulatorPosition) : RegulatorPosition);
             }
             if (_state.resonators == ResonatorCount)
-            {
-                instruction = $"Sigilii {_state.seals}/3 · Dash în inelul luminat.";
-                return SealPosition(_state.seals);
-            }
+                return new MissionObjective(6, "Sigiliile reactorului", "Cei trei rezonatori țin reactorul stabil. Un singur sigiliu se luminează pe rând.",
+                    "Lovește inelul luminat cu [Spațiu].", "Sigiliul activ", SealPosition(_state.seals), $"{_state.seals}/{ResonatorCount} deschise");
+
             var cost = Bills[_state.resonators];
             Vector3 site = ResonatorPosition(_state.resonators);
-            string stock = $"Materie {_state.matter:0}/{cost.Matter} · Bobine {economy.CopperCoils}/{cost.Coils} · " +
-                $"Lingouri {economy.GoldIngots}/{cost.Ingots} · Cond. {economy.PhotonicCapacitors}/{cost.Capacitors}";
-            bool mineMore = _state.matter < cost.Matter;
-            bool mineHere = mineMore && carried < cost.Matter - _state.matter && player.currentCapacity < player.maxCapacity;
-            string action = mineHere ? "Extrage materie lângă soclu." : mineMore ? "Descarcă lângă soclu sau la un releu." :
-                economy.CopperCoils < cost.Coils || economy.GoldIngots < cost.Ingots || economy.PhotonicCapacitors < cost.Capacitors
-                    ? "Instalațiile din inelele anterioare produc piesele." : "Dash în soclu pentru montaj.";
-            instruction = $"Rezonator {_state.resonators + 1}/3 · {action}\n{stock}";
-            return mineHere ? FindOre(from, site) : site;
+            bool mineMore = StoredMatter < cost.Matter;
+            bool mining = mineMore && carried < cost.Matter - StoredMatter && player.currentCapacity < player.maxCapacity;
+            bool needsCoils = economy.CopperCoils < cost.Coils;
+            bool needsIngots = economy.GoldIngots < cost.Ingots;
+            bool needsCapacitors = economy.PhotonicCapacitors < cost.Capacitors;
+            string action = mining ? "Extrage materie lângă soclu." : mineMore ? "Apropie-te de soclu pentru a descărca." :
+                needsCoils ? "Așteaptă bobinele de cupru de la excavator." : needsIngots ? "Așteaptă lingourile de la sonda de aur." :
+                needsCapacitors ? "Așteaptă condensatoarele de la presa de cristal." : "Montează rezonatorul cu [Spațiu].";
+            string matter = $"Materie {Math.Min(Math.Floor(StoredMatter), cost.Matter):0}/{cost.Matter}";
+            string coils = $"Bobine {Math.Min(economy.CopperCoils, cost.Coils)}/{cost.Coils}";
+            string ingots = $"Lingouri {Math.Min(economy.GoldIngots, cost.Ingots)}/{cost.Ingots}";
+            string capacitors = $"Condensatoare {Math.Min(economy.PhotonicCapacitors, cost.Capacitors)}/{cost.Capacitors}";
+            string stock = $"{matter} · {coils}\n{ingots} · {capacitors}";
+            string step = mineMore ? matter : needsCoils ? coils : needsIngots ? ingots : needsCapacitors ? capacitors : "Toate piesele sunt gata";
+            return new MissionObjective(6, _state.resonators switch { 0 => "Pulsul de la intrare", 1 => "Ecoul din adânc", _ => "Ultimul rezonator" },
+                "Fiecare rezonator duce pulsul regulatorului mai aproape de reactor. Montează-l cu materie din Miez și piese din cele trei ateliere.",
+                action, mining ? "Zona de extracție" : "Soclul rezonatorului", mining ? FindOre(from, site) : site, stock, step, usesCopperCoils: true);
         }
 
-        public string ObjectiveText
-        {
-            get
-            {
-                var player = PlayerSuck.LocalInstance;
-                var economy = EconomyManager.Instance;
-                if (!Open || !player || !economy) return "";
-                Vector3 target = Objective(player, economy, out string text);
-                float distance = FlatDistance(player.transform.position, target);
-                return Won || distance < 5f ? text : $"{BiomeRingCatalog.GetCardinalDirectionRO(player.transform.position, target)} {distance:0} m · {text}";
-            }
-        }
+        public string ObjectiveText => Open && PlayerSuck.LocalInstance && EconomyManager.Instance
+            ? ReadMission(PlayerSuck.LocalInstance, EconomyManager.Instance).Summary : "";
 
         public bool TryGetObjectivePosition(out Vector3 target)
         {
             target = default;
-            var player = PlayerSuck.LocalInstance;
-            var economy = EconomyManager.Instance;
-            if (!Open || Won || !player || !economy) return false;
-            target = Objective(player, economy, out _);
-            return true;
+            if (!Open || Won || !PlayerSuck.LocalInstance || !EconomyManager.Instance) return false;
+            var mission = ReadMission(PlayerSuck.LocalInstance, EconomyManager.Instance);
+            target = mission.Position;
+            return mission.HasTarget;
         }
 
         private Vector3[] BuildRoute()
@@ -457,16 +567,19 @@ namespace ProgressiveSample
         public void RestoreState(CoreExpeditionState state)
         {
             _state = state ?? new CoreExpeditionState();
+            _state.meteoriteDelivered = double.IsFinite(_state.meteoriteDelivered)
+                ? Math.Clamp(_state.meteoriteDelivered, 0, MeteoriteDeliveryGoal) : 0;
             _state.matter = double.IsFinite(_state.matter) ? Math.Max(0, _state.matter) : 0;
             _state.resonators = _state.regulatorInstalled ? Mathf.Clamp(_state.resonators, 0, ResonatorCount) : 0;
             _state.seals = _state.resonators == ResonatorCount ? Mathf.Clamp(_state.seals, 0, ResonatorCount) : 0;
             _state.shipmentSeconds = _state.seals == ResonatorCount && float.IsFinite(_state.shipmentSeconds)
                 ? Mathf.Clamp(_state.shipmentSeconds, 0, ShipmentDuration) : 0;
             _state.won &= FragmentHome;
+            _state.victoryPromptPending &= _state.won;
             _relayRoute = null;
             _nextStrike = 0f;
             _nextUnload = 0f;
-            _victoryAt = float.PositiveInfinity;
+            _victoryAt = _state.victoryPromptPending ? Time.unscaledTime + 2.4f : float.PositiveInfinity;
             RefreshLandmark();
         }
     }

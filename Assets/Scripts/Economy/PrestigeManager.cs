@@ -158,6 +158,7 @@ namespace ProgressiveSample
 
         private static void ResetSharedWorldState()
         {
+            SaveManager.Instance?.ClearDeferredCargo();
             if (!InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades))
                 upgrades = FindFirstObjectByType<PlayerUpgrades>();
             if (upgrades != null)

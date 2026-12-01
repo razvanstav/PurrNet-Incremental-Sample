@@ -81,6 +81,10 @@ namespace ProgressiveSample
         }
 
         internal double LoggingCargo(ForestExpeditionState state) => ReferenceEquals(_loggingTrip, state) ? _cargoAmount : 0;
+        internal ResourceType? WorkResource => _beforeFinalDelivery.HasValue ? null : _targetResource;
+        internal double CarriedUnits => _cargoAmount;
+        internal bool WaitingForSilo => !_beforeFinalDelivery.HasValue && _state == DroneState.OrbitingFullSilo;
+        internal bool WaitingForTimber => !_beforeFinalDelivery.HasValue && AtLoggingPickup;
         internal bool AtLoggingPickup => _loggingTrip != null && _state == DroneState.MovingToTarget &&
             (new Vector2(transform.position.x - _targetWorldPos.x, transform.position.z - _targetWorldPos.z)).sqrMagnitude <= 1f;
 
@@ -300,8 +304,9 @@ namespace ProgressiveSample
                 _beforeFinalDelivery = null;
                 if (_cargoAmount > 0)
                 {
-                    _timberBundle.gameObject.SetActive(_loggingTrip != null);
-                    _cargoPod.gameObject.SetActive(_loggingTrip == null);
+                    bool carriedTimber = _loggingTrip != null || (_timberRig != null && _targetResource == ResourceType.Wood);
+                    _timberBundle.gameObject.SetActive(carriedTimber);
+                    _cargoPod.gameObject.SetActive(!carriedTimber);
                 }
                 _timberRig?.Show(true);
             }
@@ -372,7 +377,7 @@ namespace ProgressiveSample
                 if (hit != null &&
                     hit.TryGetComponent<BaseMineable>(out var mineable) &&
                     mineable.resourceType == type &&
-                    mineable.currentHealth > 0)
+                    mineable.CanHarvestAutomatically)
                 {
                     candidatePos = mineable.transform.position;
                     foundNode = mineable;
@@ -400,7 +405,7 @@ namespace ProgressiveSample
                     return;
                 }
                 // Re-try snapping right on arrival in case player streamed nodes nearby while we flew
-                if (_targetNode == null)
+                if (ReferenceEquals(_targetNode, null))
                     TrySnapToNearbyNode(_targetResource, ref _targetWorldPos, out _targetNode);
 
                 _state = DroneState.Mining;
@@ -449,10 +454,15 @@ namespace ProgressiveSample
 
             if (_laserBeam != null) _laserBeam.gameObject.SetActive(false);
 
-            // Physically shatter and harvest the real target node if it's still alive!
-            if (_targetNode != null)
+            // A remote trip without streamed nodes is virtual. A trip that selected a real node
+            // must claim that node before granting cargo, even if Unity has since destroyed it.
+            if (!ReferenceEquals(_targetNode, null))
             {
-                _targetNode.HarvestByDrone();
+                if (!_targetNode || !_targetNode.HarvestByDrone())
+                {
+                    _state = DroneState.Seeking;
+                    return;
+                }
                 _targetNode = null;
             }
 
@@ -460,8 +470,16 @@ namespace ProgressiveSample
             _cargoAmount = CargoPerTrip(ring);
 
             var res = ResourceCatalog.Get(_targetResource);
-            MaterialPalette.SetAlbedo(_cargoMat, res.PrimaryColor);
-            MaterialPalette.SetEmission(_cargoMat, res.EmissionColor + res.PrimaryColor * 0.25f);
+            if (ForestArtStyle.Detailed)
+            {
+                _cargoPod.GetComponent<MeshFilter>().sharedMesh = OreDepositArt.CargoMesh(_targetResource);
+                _cargoPod.GetComponent<MeshRenderer>().sharedMaterial = OreDepositArt.CargoMaterial(_targetResource);
+            }
+            else
+            {
+                MaterialPalette.SetAlbedo(_cargoMat, res.PrimaryColor);
+                MaterialPalette.SetEmission(_cargoMat, res.EmissionColor + res.PrimaryColor * 0.25f);
+            }
             if (_timberRig != null && _targetResource == ResourceType.Wood)
                 _timberBundle.gameObject.SetActive(true);
             else if (_cargoPod != null) _cargoPod.gameObject.SetActive(true);
@@ -513,6 +531,7 @@ namespace ProgressiveSample
 
             double accepted = econ.DepositToSilo(_targetResource, _cargoAmount, allowSingleStackOverflow: true);
             if (accepted <= 0) return false;
+            DroneFleetManager.Instance?.RecordDelivery(_targetResource, accepted);
             if (_timberRig != null && _targetResource == ResourceType.Wood && MegaShredderController.Instance != null)
                 _timberRig.Release(MegaShredderController.Instance.HopperDropTarget);
             if (_loggingTrip != null)

@@ -38,6 +38,9 @@ namespace ProgressiveSample
         private bool _isDead;
         private bool _materialsCached;
         private int _bonusMeteorJcReward;
+        private MeshFilter _copperSeam;
+        private Vector3 _copperSeamTip;
+        private bool _copperSeamOpened;
 
         public static Loot DefaultLootPrefab => _cachedDefaultLootPrefab;
         public Loot dropPrefab => _dropPrefab;
@@ -45,6 +48,20 @@ namespace ProgressiveSample
         public ResourceType resourceType => _resourceType;
         public int maxHealth => _maxHealth;
         public int currentHealth => _localHealth;
+        private bool LiveCopperVein => isActiveAndEnabled && !_isDead && _resourceType == ResourceType.Copper &&
+            _bonusMeteorJcReward == 0 && _copperSeam && _copperSeam.gameObject.activeSelf && _copperSeam.sharedMesh;
+        public bool HasExposedCopperSeam => LiveCopperVein && !_copperSeamOpened;
+        public bool HasOpenedCopperSeam => LiveCopperVein && _copperSeamOpened;
+        public Vector3 CopperSeamDirection
+        {
+            get
+            {
+                var radial = Vector3.ProjectOnPlane(transform.TransformVector(_copperSeamTip), Vector3.up);
+                return radial.sqrMagnitude > .0001f ? radial.normalized : Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            }
+        }
+        internal Vector3 CopperSeamPoint => transform.TransformPoint(_copperSeamTip);
+        internal bool CanHarvestAutomatically => isActiveAndEnabled && !_isDead && _bonusMeteorJcReward == 0 && currentHealth > 0;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
@@ -65,6 +82,7 @@ namespace ProgressiveSample
         {
             RegisterDefaultTemplates(_dropPrefab, _hitSounds);
             _localHealth = _maxHealth;
+            ResetCopperSeam();
 
             if (_renderers == null || _renderers.Length == 0)
                 _renderers = GetComponentsInChildren<Renderer>();
@@ -75,6 +93,7 @@ namespace ProgressiveSample
             base.OnSpawned();
             _isDead = false;
             _localHealth = _maxHealth;
+            ResetCopperSeam();
             if (isServer)
                 _health.value = _maxHealth;
         }
@@ -84,6 +103,7 @@ namespace ProgressiveSample
             base.OnPoolReset();
             _isDead = false;
             _localHealth = _maxHealth;
+            ResetCopperSeam();
             transform.TweenKill();
             RestoreMaterialColors();
             if (isServer)
@@ -130,8 +150,32 @@ namespace ProgressiveSample
             if (isSpawned && isServer)
                 _health.value = _maxHealth;
 
+            ResetCopperSeam();
             _renderers = GetComponentsInChildren<Renderer>();
             _materialsCached = false;
+        }
+
+        private void ResetCopperSeam()
+        {
+            _copperSeamOpened = false;
+            bool copper = _resourceType == ResourceType.Copper && _bonusMeteorJcReward == 0;
+            if (!_copperSeam)
+            {
+                if (!copper) return;
+                _copperSeam = CopperSeamArt.Attach(transform, out _copperSeamTip);
+                if (!_copperSeam) return;
+            }
+            _copperSeam.gameObject.SetActive(copper);
+            if (copper) CopperSeamArt.SetOpened(_copperSeam, false);
+        }
+
+        private bool FacesCopperSeam(Vector3 approach, Vector3 facing)
+        {
+            const float minDot = .7071f;
+            Vector3 outward = approach - transform.position;
+            outward.y = facing.y = 0f;
+            outward.Normalize();
+            return Vector3.Dot(outward, CopperSeamDirection) >= minDot && Vector3.Dot(facing.normalized, -outward) >= minDot;
         }
 
         private void CacheMaterials()
@@ -144,6 +188,8 @@ namespace ProgressiveSample
             {
                 var renderer = _renderers[i];
                 if (renderer == null) continue;
+                // The seam communicates its state through its mesh and keeps its shared metal finishes.
+                if (_copperSeam && renderer.gameObject == _copperSeam.gameObject) continue;
                 foreach (var mat in renderer.materials)
                 {
                     if (mat == null || _materials.Contains(mat)) continue;
@@ -188,41 +234,48 @@ namespace ProgressiveSample
             _health.onChangedWithOld -= OnHealthChanged;
         }
 
-        public void OnDashHit(PlayerDash dash)
+        public void OnDashHit(PlayerDash dash) => DamageNode(dash.damage, dash, directHit: true);
+
+        public void ApplyDamage(int rawDamage) => DamageNode(rawDamage, null, directHit: false);
+
+        public void ApplyDamage(int rawDamage, PlayerDash source) => DamageNode(rawDamage, source, directHit: false);
+
+        internal bool TryExtractCopper(int pressure)
         {
-            if (WorldEventManager.Instance != null)
-                WorldEventManager.Instance.RegisterDashHit();
-            ApplyDamage(dash.damage, dash);
+            if (pressure <= 0 || !HasOpenedCopperSeam || PlayerUpgrades.PiercingTier < Mathf.Max(2, _requiredPiercingTier) ||
+                (ForestExpedition.Instance && !ForestExpedition.Instance.CopperUnlocked)) return false;
+            return DealDamage(pressure, null, false, null, extracting: true);
         }
 
-        public void ApplyDamage(int rawDamage) => ApplyDamage(rawDamage, null);
+        internal bool DamageNode(int rawDamage, PlayerDash source, bool directHit, Vector3? strikeFrom = null)
+            => DealDamage(rawDamage, source, directHit, strikeFrom, extracting: false);
 
-        public void ApplyDamage(int rawDamage, PlayerDash source)
+        private bool DealDamage(int rawDamage, PlayerDash source, bool directHit, Vector3? strikeFrom, bool extracting)
         {
-            if (_isDead) return;
+            if (_isDead) return false;
             if (_resourceType == ResourceType.CoreMatter && CoreExpedition.Instance != null &&
                 (!CoreExpedition.Instance.Open || PlayerUpgrades.PiercingTier < 6))
             {
                 FloatingTextManager.Spawn(transform.position + Vector3.up,
                     "Miezul cere Penetrare VI", new Color(.8f, .6f, 1f));
-                return;
+                return false;
             }
             if (_resourceType == ResourceType.Meteorite &&
                 CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked)
             {
                 FloatingTextManager.Spawn(transform.position + Vector3.up, "Doboară Hidra Prismatică pentru meteorit", Color.cyan);
-                return;
+                return false;
             }
             if (_resourceType == ResourceType.Gold && CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked)
             {
                 FloatingTextManager.Spawn(transform.position + Vector3.up * 1.4f,
                     "Deschide Monolitul de Cupru ca să extragi aur", new Color(1f, 0.79f, 0.30f));
-                return;
+                return false;
             }
             if (_resourceType == ResourceType.Crystal && GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked)
             {
                 FloatingTextManager.Spawn(transform.position + Vector3.up, "Deschide Obeliscul Aurifer pentru cristal", Color.cyan);
-                return;
+                return false;
             }
             // Copper deposits can appear on the forest side of the blended biome boundary.
             if (_resourceType == ResourceType.Copper && ForestExpedition.Instance != null &&
@@ -230,16 +283,18 @@ namespace ProgressiveSample
             {
                 FloatingTextManager.Spawn(transform.position + Vector3.up * 1.4f,
                     "Doboară Colosul ca să extragi cupru", new Color(0.95f, 0.72f, 0.38f));
-                return;
+                return false;
             }
 
-            if (_resourceType == ResourceType.Wood && InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
-                helper.PlayRandom(_hitSounds, transform.position);
-            else
-                ProceduralAudioBank.PlayMaterialHit(_resourceType);
-
-            WorldVfxManager.SpawnHitBurst(transform.position, _resourceType, count: 6);
-            PlayerCamera.TriggerShake(0.08f, 0.11f);
+            if (!extracting)
+            {
+                if (directHit) WorldEventManager.Instance?.RegisterDashHit();
+                if (_resourceType == ResourceType.Wood && InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
+                    helper.PlayRandom(_hitSounds, transform.position);
+                else
+                    ProceduralAudioBank.PlayMaterialHit(_resourceType);
+                PlayerCamera.TriggerShake(0.08f, 0.11f);
+            }
 
             if (isSpawned)
                 GiveOwnership(localPlayer);
@@ -252,6 +307,22 @@ namespace ProgressiveSample
             // Always decrement local HP so solo/host damage is never blocked by PurrNet SyncVar ownership timing
             if (_localHealth <= 0)
                 _localHealth = _maxHealth;
+
+            bool cutSeam = directHit && !resisted && source && HasExposedCopperSeam &&
+                FacesCopperSeam(strikeFrom ?? source.transform.position, source.transform.forward);
+            bool usedWedge = false;
+            if (cutSeam)
+            {
+                long baseDamage = effectiveDamage;
+                long splitDamage = baseDamage + (baseDamage + 1) / 2;
+                // The ordinary split already saves this blow if it would finish the vein.
+                // Spend the player's wedge only when it saves at least one further strike.
+                usedWedge = _localHealth > splitDamage && EconomyManager.Instance?.TryUseCopperWedge() == true;
+                effectiveDamage = (int)Math.Min(int.MaxValue, usedWedge ? baseDamage * 3 : splitDamage);
+                _copperSeamOpened = true;
+                CopperSeamArt.SetOpened(_copperSeam, true);
+            }
+            if (!extracting) WorldVfxManager.SpawnHitBurst(cutSeam ? CopperSeamPoint : transform.position, _resourceType, count: cutSeam ? 9 : 6);
             _localHealth -= effectiveDamage;
             int remainingHp = Mathf.Max(0, _localHealth);
 
@@ -264,12 +335,13 @@ namespace ProgressiveSample
                     0.85f,
                     0.95f);
             }
-            else
+            else if (!extracting)
             {
                 string label = remainingHp > 0
                     ? $"-{effectiveDamage} ({remainingHp}/{_maxHealth})"
                     : $"-{effectiveDamage}!";
-                Color dmgColor = remainingHp > 0
+                if (cutSeam) label = (usedWedge ? "Pană" : "Despicat") + $" · −{effectiveDamage}";
+                Color dmgColor = cutSeam ? new Color(1f, .72f, .34f) : remainingHp > 0
                     ? new Color(1f, 0.92f, 0.7f)
                     : new Color(0.55f, 1f, 0.65f);
                 FloatingTextManager.Spawn(
@@ -288,6 +360,10 @@ namespace ProgressiveSample
                 if (_health.value == prevSynced)
                     PlayHitFeedback();
             }
+            else if (extracting)
+            {
+                FlashMaterials();
+            }
             else
             {
                 PlayHitFeedback();
@@ -299,6 +375,7 @@ namespace ProgressiveSample
                     ForestExpedition.Instance?.CollectResin(source, transform.position, transform.localScale.x >= 1.75f);
                 Die();
             }
+            return true;
         }
 
         [ContextMenu("Instant die"), PurrButton]
@@ -335,9 +412,9 @@ namespace ProgressiveSample
             PlayHitFeedback();
         }
 
-        public void HarvestByDrone()
+        public bool HarvestByDrone()
         {
-            if (_isDead) return;
+            if (!CanHarvestAutomatically) return false;
             _isDead = true;
 
             bool isMega = transform.localScale.x >= 1.75f;
@@ -347,6 +424,7 @@ namespace ProgressiveSample
                 spawner.OnResourceHarvested(gameObject);
 
             Destroy(gameObject);
+            return true;
         }
 
         private void SpawnCompressedDrops()

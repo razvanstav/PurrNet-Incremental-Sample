@@ -69,6 +69,7 @@ namespace ProgressiveSample
         public double CopperOre { get; private set; }
         public int CopperCoils { get; private set; }
         public int CopperForgeTier { get; private set; }
+        public bool HasCopperWedge { get; private set; }
         public int NextCopperForgeCost => CopperForgeTier switch { 0 => 40, 1 => 160, _ => 0 };
         public const int GoldPerIngot = 6;
         public const int ExtractorIngotCost = 1;
@@ -133,11 +134,12 @@ namespace ProgressiveSample
             OnSiloChanged?.Invoke();
         }
 
-        public void RestoreCopper(double ore, int coils, int forgeTier = 0)
+        public void RestoreCopper(double ore, int coils, int forgeTier = 0, bool hasWedge = false)
         {
             CopperOre = double.IsFinite(ore) ? Math.Max(0.0, ore) : 0.0;
             CopperCoils = Math.Max(0, coils);
             CopperForgeTier = Mathf.Clamp(forgeTier, 0, 2);
+            HasCopperWedge = hasWedge;
             if (RoutesToCopperForge(ResourceType.Copper))
             {
                 CopperOre += GetSiloAmount(ResourceType.Copper);
@@ -167,6 +169,21 @@ namespace ProgressiveSample
             return true;
         }
 
+        internal bool TryEquipCopperWedge()
+        {
+            if (HasCopperWedge || CopperCoils < 1) return false;
+            HasCopperWedge = true;
+            return TrySpendCopperCoils(1);
+        }
+
+        public bool TryUseCopperWedge()
+        {
+            if (!HasCopperWedge) return false;
+            HasCopperWedge = false;
+            SaveManager.Instance?.SaveGame();
+            return true;
+        }
+
         internal bool TryUpgradeCopperForge()
         {
             int cost = NextCopperForgeCost;
@@ -177,12 +194,15 @@ namespace ProgressiveSample
 
         public bool TryBuildCopperExtractor()
         {
-            if (!RoutesToGoldMint(ResourceType.Gold) || _gold.extractorBuilt || _gold.ingots < ExtractorIngotCost)
-                return false;
-            _gold.ingots -= ExtractorIngotCost;
+            var chapter = GoldExpedition.Instance;
+            var relays = FieldRelayManager.Instance;
+            return !CopperExtractorBuilt && chapter && relays && relays.TryDeployGoldRelay(chapter.GoldEntryPosition);
+        }
+
+        internal void CommissionCopperExtractor()
+        {
             _gold.extractorBuilt = true;
             OnSiloChanged?.Invoke();
-            return true;
         }
 
         public bool TrySpendGoldMaterials(int ingots, int coils)
@@ -219,13 +239,10 @@ namespace ProgressiveSample
         private static double RestoreCycle(double elapsed, double cycle) =>
             double.IsFinite(elapsed) && elapsed >= 0 && elapsed < cycle ? elapsed : 0;
 
-        internal bool TryBuildGoldDrill()
+        internal void CommissionGoldDrill()
         {
-            if (GoldDrillBuilt || !RoutesToCapacitorPress(ResourceType.Crystal) || PhotonicCapacitors < 1) return false;
-            _crystal.capacitors--;
             _crystal.goldDrillBuilt = true;
             OnSiloChanged?.Invoke();
-            return true;
         }
 
         public bool TrySpendCrystalMaterials(int capacitors, int ingots)
@@ -499,6 +516,7 @@ namespace ProgressiveSample
             }
 
             _siloAmounts[Mathf.Clamp((int)type, 0, _siloAmounts.Length - 1)] += accepted;
+            if (type == ResourceType.Meteorite) CoreExpedition.Instance?.RecordMeteoriteDelivery(accepted);
             OnSiloChanged?.Invoke();
             return accepted;
         }
@@ -686,6 +704,7 @@ namespace ProgressiveSample
 
         public void ResetRunForPrestige()
         {
+            HasCopperWedge = false;
             _credits = BigDouble.Zero;
             _totalCreditsRun = BigDouble.Zero;
             Array.Clear(_siloAmounts, 0, _siloAmounts.Length);

@@ -5,7 +5,7 @@ namespace ProgressiveSample
     internal sealed class GoldDrillVisual : MonoBehaviour
     {
         private Transform _spindle;
-        private float _stroke;
+        private Transform _winch;
 
         internal static GoldDrillVisual Build(Transform relay)
         {
@@ -52,6 +52,7 @@ namespace ProgressiveSample
                 tooth.localRotation = Quaternion.Euler(0, phase, 0) * Quaternion.Euler(65, 0, 0);
             }
             Part("Colier de antrenare", _spindle, footing, brass, Vector3.up * 2.92f, new Vector3(.38f, .38f, .38f));
+            if (ForestArtStyle.Detailed) _winch = RelayWorkshopArt.DrillWinch(transform);
         }
 
         private void Brace(string name, Vector3 from, Vector3 to, float width, Material material)
@@ -75,9 +76,13 @@ namespace ProgressiveSample
 
         private void Update()
         {
-            _stroke = (_stroke + Time.deltaTime * .7f) % 1f;
-            _spindle.localPosition = Vector3.up * (.09f + .18f * Mathf.Cos(_stroke * Mathf.PI * 2));
-            _spindle.Rotate(Vector3.up, 120f * Time.deltaTime, Space.Self);
+            var economy = EconomyManager.Instance;
+            if (!economy || !economy.GoldDrillBuilt || economy.GoldIngots == int.MaxValue) return;
+            float phase = (float)(economy.CaptureCrystalIndustry().goldDrillSeconds / EconomyManager.GoldDrillSecondsPerIngot);
+            float descent = .5f - .5f * Mathf.Cos(phase * Mathf.PI * 4f);
+            _spindle.localPosition = Vector3.up * (.27f - .36f * descent);
+            _spindle.localRotation = Quaternion.Euler(0, phase * (WorkshopUI.ReducedMotion ? 360f : 1080f), 0);
+            if (_winch) _winch.localRotation = Quaternion.Euler(descent * 93f, 0, 0);
         }
     }
 }

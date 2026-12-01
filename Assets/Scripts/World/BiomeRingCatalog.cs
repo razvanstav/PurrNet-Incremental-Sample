@@ -54,16 +54,25 @@ namespace ProgressiveSample
         public const float WorldOuterRadius = 2500f;
         public const float PlayerBoundaryRadius = 2520f;
 
+        internal static int AccessibleRing
+        {
+            get
+            {
+                if (ForestExpedition.Instance != null && !ForestExpedition.Instance.CopperUnlocked) return 1;
+                if (CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked) return 2;
+                if (GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked) return 3;
+                if (CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked) return 4;
+                if (CoreExpedition.Instance != null && PlayerUpgrades.PiercingTier < Rings[^1].RequiredPiercingTier) return 5;
+                return RingCount;
+            }
+        }
+
         public static float AccessibleRadius
         {
             get
             {
-                if (ForestExpedition.Instance != null && !ForestExpedition.Instance.CopperUnlocked) return Rings[0].OuterRadius;
-                if (CopperExpedition.Instance != null && !CopperExpedition.Instance.GoldUnlocked) return Rings[1].OuterRadius;
-                if (GoldExpedition.Instance != null && !GoldExpedition.Instance.CrystalUnlocked) return Rings[2].OuterRadius;
-                if (CrystalExpedition.Instance != null && !CrystalExpedition.Instance.MeteoriteUnlocked) return Rings[3].OuterRadius;
-                if (CoreExpedition.Instance != null && PlayerUpgrades.PiercingTier < 6) return Rings[4].OuterRadius;
-                return PlayerBoundaryRadius;
+                int ring = AccessibleRing;
+                return ring == RingCount ? PlayerBoundaryRadius : Rings[ring - 1].OuterRadius;
             }
         }
 
@@ -204,6 +213,12 @@ namespace ProgressiveSample
                     return Rings[i];
             }
             return Rings[^1];
+        }
+
+        public static BiomeRingInfo GetAtPosition(Vector3 position)
+        {
+            var center = ProceduralWorldRings.Instance ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero;
+            return GetAtDistance(new Vector2(position.x - center.x, position.z - center.z).magnitude);
         }
 
         /// <summary>

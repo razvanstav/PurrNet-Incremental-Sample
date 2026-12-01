@@ -43,6 +43,7 @@ namespace ProgressiveSample
         [Header("Debug")]
         [SerializeField] private bool _debugMode = false;
 
+        [Serializable]
         public struct CapturedStack
         {
             public ResourceType ResourceType;
@@ -52,6 +53,16 @@ namespace ProgressiveSample
         }
 
         private readonly Queue<CapturedStack> _capturedQueue = new();
+        // Only the owner holds inventory. Observers receive a small visual summary, including on late join.
+        private readonly SyncVar<BackpackCargoLoad> _packLoad = new(default, .08f, ownerAuth: true);
+        private readonly int[] _sampleCounts = new int[ResourceCatalog.ResourceCount];
+        private readonly int[] _stacksByType = new int[ResourceCatalog.ResourceCount];
+        private readonly double[] _unitsByType = new double[ResourceCatalog.ResourceCount];
+        private readonly int[] _firstSlotByType = new int[ResourceCatalog.ResourceCount];
+        private int _summarizedCount = -1;
+        private BackpackCargoVisual _backpack;
+        private bool _cargoChanged = true;
+        private int _lastPackCapacity;
         private readonly List<ISuckable> _beingSuckedKeys = new();
         private readonly List<SuckingState> _beingSuckedValues = new();
         private readonly List<int> _toRemoveIndices = new();
@@ -59,10 +70,21 @@ namespace ProgressiveSample
         private Transform _suckPoint;
         private Vector3 _originalScale;
         private int _fallbackLootPrefabId = -1;
-        private Transform _vortexConeRoot;
-        private readonly Transform[] _vortexRibs = new Transform[3];
-        private Material _vortexMat;
-        private Mesh _vortexConeMesh;
+        private VacuumEmitter _emitter;
+        private VacuumBeamVisual _beam;
+        private Rigidbody _beamFocus;
+        private PlayerDash _dash;
+        private BaseMineable _openVein;
+        internal BaseMineable WorkedCopperVein => _openVein && _openVein.HasOpenedCopperSeam
+            ? _openVein : _dash ? _dash.RecentCopperHit : null;
+        private float _extractionTime;
+        private int _resourceLayerMask;
+        private const float ExtractionTickSeconds = .8f;
+        private const float ExtractionRange = 6f;
+        private InputAction _suckAction;
+        private readonly SyncVar<NetworkIdentity> _beamTarget = new(null, .06f, ownerAuth: true);
+        // Procedural rocks can be local objects. Replicate the stationary contact point for observers.
+        private readonly SyncVar<Vector4> _beamSeamPoint = new(Vector4.zero, .06f, ownerAuth: true);
 
         private struct SuckingState
         {
@@ -75,33 +97,65 @@ namespace ProgressiveSample
 
         public event Action<int> onCapturedItemsChanged;
 
-        public int maxCapacity => Mathf.Max(1, Mathf.RoundToInt(PlayerUpgrades.InventorySpace));
+        public int maxCapacity => PlayerUpgrades.BackpackSlotCount;
         public int currentCapacity => _capturedQueue.Count;
 
         public double TotalCarriedUnits
         {
             get
             {
-                double sum = 0.0;
-                foreach (var item in _capturedQueue)
-                    sum += item.StackAmount;
+                RefreshCargoSummary();
+                double sum = 0;
+                for (int i = 0; i < _unitsByType.Length; i++) sum += _unitsByType[i];
                 return sum;
             }
         }
 
         public double GetCarriedUnits(ResourceType type)
         {
-            double units = 0;
-            foreach (var stack in _capturedQueue)
-                if (stack.ResourceType == type) units += stack.StackAmount;
-            return units;
+            RefreshCargoSummary();
+            return _unitsByType[(int)type];
         }
 
         public ResourceType? FirstForgeCargo()
         {
+            RefreshCargoSummary();
+            int first = int.MaxValue;
+            ResourceType? type = null;
+            for (int i = 0; i < _stacksByType.Length; i++)
+            {
+                if (_stacksByType[i] == 0 || _firstSlotByType[i] >= first || !EconomyManager.BypassesSilo((ResourceType)i)) continue;
+                first = _firstSlotByType[i];
+                type = (ResourceType)i;
+            }
+            return type;
+        }
+
+        internal double SiloBoundUnits()
+        {
+            RefreshCargoSummary();
+            double units = 0;
+            for (int i = 0; i < _unitsByType.Length; i++)
+                if (!EconomyManager.BypassesSilo((ResourceType)i)) units += _unitsByType[i];
+            return units;
+        }
+
+        private void RefreshCargoSummary()
+        {
+            if (_summarizedCount == currentCapacity) return;
+            _summarizedCount = 0;
+            Array.Clear(_stacksByType, 0, _stacksByType.Length);
+            Array.Clear(_unitsByType, 0, _unitsByType.Length);
             foreach (var stack in _capturedQueue)
-                if (EconomyManager.BypassesSilo(stack.ResourceType)) return stack.ResourceType;
-            return null;
+                AddToSummary(stack);
+        }
+
+        private void AddToSummary(CapturedStack stack)
+        {
+            int id = (int)stack.ResourceType;
+            if (_stacksByType[id]++ == 0) _firstSlotByType[id] = _summarizedCount;
+            _unitsByType[id] += stack.StackAmount;
+            _summarizedCount++;
         }
 
         internal double DrainCarriedUnits(ResourceType type)
@@ -114,7 +168,11 @@ namespace ProgressiveSample
                 if (stack.ResourceType == type) drained += stack.StackAmount;
                 else _capturedQueue.Enqueue(stack);
             }
-            if (drained > 0) onCapturedItemsChanged?.Invoke(currentCapacity);
+            if (drained > 0)
+            {
+                _summarizedCount = -1;
+                onCapturedItemsChanged?.Invoke(currentCapacity);
+            }
             return drained;
         }
 
@@ -132,6 +190,7 @@ namespace ProgressiveSample
         private void Awake()
         {
             _suckPoint = transform;
+            _dash = GetComponent<PlayerDash>();
             _overlapResults = new Collider[128];
             _originalScale = _visual.localScale;
             onCapturedItemsChanged += OnItemsChanged;
@@ -141,169 +200,174 @@ namespace ProgressiveSample
         {
             base.OnSpawned();
             if (isOwner)
+            {
                 LocalInstance = this;
+                SaveManager.Instance?.RestoreDeferredBackpack(this);
+            }
         }
 
         protected override void OnDestroy()
         {
+            ForgetLocalPlayer();
             base.OnDestroy();
-            if (LocalInstance == this)
-                LocalInstance = null;
             onCapturedItemsChanged -= OnItemsChanged;
-            if (_vortexMat != null) Destroy(_vortexMat);
-            if (_vortexConeMesh != null) Destroy(_vortexConeMesh);
+            UnsubscribeFromRelease();
+            ReleaseAllBeingSucked();
+        }
+
+        protected override void OnDespawned()
+        {
+            _openVein = null;
+            _extractionTime = 0f;
+            UnsubscribeFromRelease();
+            ReleaseAllBeingSucked();
+            ForgetLocalPlayer();
+            base.OnDespawned();
+        }
+
+        private void ForgetLocalPlayer()
+        {
+            if (LocalInstance != this) return;
+            SaveManager.Instance?.RememberBackpack(this);
+            // A pooled identity can next belong to another player, or respawn after a reset.
+            _capturedQueue.Clear();
+            _summarizedCount = -1;
+            _fallbackLootPrefabId = -1;
+            _cargoChanged = true;
+            LocalInstance = null;
         }
 
         private void OnItemsChanged(int newCount)
         {
-            if (InstanceHandler.TryGetInstance(out HUDView hudView))
+            _cargoChanged = true;
+            if (isOwner && InstanceHandler.TryGetInstance(out HUDView hudView))
                 hudView.UpdateProgressBar(maxCapacityStep);
         }
 
-        public override bool CanEnter() => maxCapacityStep < 1f;
+        private void LateUpdate()
+        {
+            if (!isSpawned || !_visual) return;
+            if (!_backpack) _backpack = BackpackCargoVisual.Build(_visual);
+            if (isOwner && (_cargoChanged || _lastPackCapacity != maxCapacity))
+            {
+                _cargoChanged = false;
+                _lastPackCapacity = maxCapacity;
+                RefreshCargoSummary();
+                Array.Copy(_stacksByType, _sampleCounts, _sampleCounts.Length);
+                var load = new BackpackCargoLoad { slots = currentCapacity, capacity = maxCapacity };
+                // Show different materials first, then use additional stacks of the same material.
+                int next = 0;
+                for (int slot = 0; slot < Mathf.Min(3, currentCapacity); slot++)
+                {
+                    while (_sampleCounts[next] == 0) next = (next + 1) % _sampleCounts.Length;
+                    if (slot == 0) load.left = (ResourceType)next;
+                    else if (slot == 1) load.middle = (ResourceType)next;
+                    else load.right = (ResourceType)next;
+                    _sampleCounts[next]--;
+                    next = (next + 1) % _sampleCounts.Length;
+                }
+                _packLoad.value = load;
+            }
+            _backpack.Present(_packLoad.value, isOwner, Time.deltaTime);
+            PresentVacuum();
+        }
+
+        private void PresentVacuum()
+        {
+            if (!_emitter) _emitter = VacuumEmitter.Build(_visual);
+            bool active = isCurrentState;
+            _emitter.SetActivePull(active);
+            if (!_beam && active) _beam = VacuumBeamVisual.Build(transform);
+            if (!_beam) return;
+
+            ISuckable focus = null;
+            Vector3? seamPoint = null;
+            if (active && isOwner)
+            {
+                if (_openVein && _openVein.HasOpenedCopperSeam) seamPoint = _openVein.CopperSeamPoint;
+                else focus = SelectBeamFocus();
+                var identity = focus?.networkIdentity;
+                _beamTarget.value = identity && identity.isSpawned ? identity : null;
+                _beamSeamPoint.value = seamPoint is Vector3 point ? new Vector4(point.x, point.y, point.z, 1f) : Vector4.zero;
+            }
+            else if (active && _beamSeamPoint.value.w > 0f)
+            {
+                seamPoint = (Vector3)_beamSeamPoint.value;
+            }
+            else if (active && _beamTarget.value)
+            {
+                focus = _beamTarget.value as ISuckable;
+            }
+
+            _beam.Present(active, _emitter.MouthPosition, _suckPoint.forward, EffectiveConeRange, _coneAngle,
+                focus?.rigidbody, seamPoint.HasValue ? ResourceType.Copper : focus?.resourceType ?? ResourceType.Wood,
+                PlayerUpgrades.VacuumForceMultiplier, WorkshopUI.ReducedMotion, Time.deltaTime, seamPoint);
+        }
+
+        private ISuckable SelectBeamFocus()
+        {
+            int best = -1;
+            float bestDistance = float.PositiveInfinity;
+            Vector3 origin = _suckPoint.position;
+            Vector3 forward = _suckPoint.forward;
+            for (int i = 0; i < _beingSuckedValues.Count; i++)
+            {
+                var body = _beingSuckedValues[i].Rigidbody;
+                if (!body || body.isKinematic || !body.gameObject.activeInHierarchy) continue;
+                var offset = body.worldCenterOfMass - origin;
+                if (Vector3.Dot(offset, forward) <= 0f) continue;
+                // Keep one contact until it's collected or the player turns past it.
+                if (body == _beamFocus) return _beingSuckedKeys[i];
+                float distance = offset.sqrMagnitude;
+                if (distance >= bestDistance) continue;
+                best = i;
+                bestDistance = distance;
+            }
+            _beamFocus = best >= 0 ? _beingSuckedValues[best].Rigidbody : null;
+            return best >= 0 ? _beingSuckedKeys[best] : null;
+        }
+
+        public override bool CanEnter() => currentCapacity < maxCapacity;
 
         public override void Enter()
         {
             base.Enter();
             if (!isOwner) return;
-            InputManager.Instance.GameControls.Suck.canceled += OnStopSuck;
-            _visual.TweenComplete();
-            _visual.TweenScale(_squishScale, _squishTime);
-            EnsureVortexVisualBuilt();
-            if (_vortexConeRoot != null)
-                _vortexConeRoot.gameObject.SetActive(true);
+            _suckAction = InputManager.Instance.GameControls.Suck;
+            _suckAction.canceled += OnStopSuck;
+            if (!WorkshopUI.ReducedMotion)
+                _visual.TweenScale(Vector3.Lerp(_originalScale, _squishScale, .22f), _squishTime);
         }
 
         public override void Exit()
         {
             base.Exit();
             if (!isOwner) return;
-            InputManager.Instance.GameControls.Suck.canceled -= OnStopSuck;
+            UnsubscribeFromRelease();
             ReleaseAllBeingSucked();
-            _visual.TweenComplete();
-            _visual.TweenScale(_originalScale, _squishTime);
-            if (_vortexConeRoot != null)
-                _vortexConeRoot.gameObject.SetActive(false);
+            _beamFocus = null;
+            _beamTarget.value = null;
+            _beamSeamPoint.value = Vector4.zero;
+            _openVein = null;
+            _extractionTime = 0f;
+            if (WorkshopUI.ReducedMotion)
+            {
+                _visual.TweenKill();
+                _visual.localScale = _originalScale;
+            }
+            else _visual.TweenScale(_originalScale, _squishTime);
+        }
+
+        private void UnsubscribeFromRelease()
+        {
+            if (_suckAction == null) return;
+            _suckAction.canceled -= OnStopSuck;
+            _suckAction = null;
         }
 
         public override void StateUpdate()
         {
-            base.StateUpdate();
-            // Smooth 62% movement speed while actively vacuuming so harvesting stays fluid on the 5 km map
-            _playerMovement.HandlePlayerMovement(true, true, 0.62f);
-            UpdateVortexVisual();
-        }
-
-        private void EnsureVortexVisualBuilt()
-        {
-            if (_vortexConeRoot != null) return;
-
-            var rootGo = new GameObject("VacuumVortexVisual");
-            rootGo.transform.SetParent(transform, false);
-            rootGo.transform.localPosition = new Vector3(0f, 0.14f, 0f);
-            _vortexConeRoot = rootGo.transform;
-
-            _vortexMat = MaterialPalette.CreateDynamic(
-                new Color(0.18f, 0.88f, 1.00f),
-                0.85f,
-                0.15f,
-                new Color(0.14f, 0.72f, 0.92f));
-
-            // Glowing ground wedge outline showing exact vacuum reach & cone angle
-            _vortexConeMesh = BuildConeEdgeMesh(_coneAngle, 14);
-            var mf = rootGo.AddComponent<MeshFilter>();
-            mf.sharedMesh = _vortexConeMesh;
-            var mr = rootGo.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = _vortexMat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-
-            // 3 animated suction rib arcs streaming inward toward the player
-            for (int i = 0; i < _vortexRibs.Length; i++)
-            {
-                var ribGo = new GameObject($"SuctionArc_{i}");
-                ribGo.transform.SetParent(_vortexConeRoot, false);
-                var rMf = ribGo.AddComponent<MeshFilter>();
-                rMf.sharedMesh = ProceduralMeshKit.GetPylonHaloMesh();
-                var rMr = ribGo.AddComponent<MeshRenderer>();
-                rMr.sharedMaterial = _vortexMat;
-                rMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                rMr.receiveShadows = false;
-                _vortexRibs[i] = ribGo.transform;
-            }
-        }
-
-        private void UpdateVortexVisual()
-        {
-            if (_vortexConeRoot == null) return;
-            float range = EffectiveConeRange;
-            _vortexConeRoot.localScale = new Vector3(range, 1f, range);
-
-            float sinHalf = Mathf.Sin(_coneAngle * Mathf.Deg2Rad);
-            for (int i = 0; i < _vortexRibs.Length; i++)
-            {
-                var rib = _vortexRibs[i];
-                if (rib == null) continue;
-                // Stream inward from 1.0 (outer edge) -> 0.12 (player mouth)
-                float phase = 1f - ((Time.time * 1.45f + i / (float)_vortexRibs.Length) % 1f);
-                float zNorm = Mathf.Lerp(0.14f, 0.96f, phase);
-                float widthNorm = Mathf.Max(0.08f, zNorm * sinHalf * 0.72f);
-                rib.localPosition = new Vector3(0f, 0.22f, zNorm);
-                rib.localScale = new Vector3(widthNorm, 0.24f, 0.04f);
-            }
-        }
-
-        private static Mesh BuildConeEdgeMesh(float halfAngleDeg, int arcSegments)
-        {
-            var verts = new List<Vector3>();
-            var norms = new List<Vector3>();
-            var tris = new List<int>();
-
-            float halfRad = halfAngleDeg * Mathf.Deg2Rad;
-            float bandWidth = 0.045f;
-
-            // Outer arc ribbon at r = 1.0
-            for (int i = 0; i < arcSegments; i++)
-            {
-                float a0 = Mathf.Lerp(-halfRad, halfRad, i / (float)arcSegments);
-                float a1 = Mathf.Lerp(-halfRad, halfRad, (i + 1) / (float)arcSegments);
-                Vector3 i0 = new(Mathf.Sin(a0) * (1f - bandWidth), 0f, Mathf.Cos(a0) * (1f - bandWidth));
-                Vector3 i1 = new(Mathf.Sin(a1) * (1f - bandWidth), 0f, Mathf.Cos(a1) * (1f - bandWidth));
-                Vector3 o0 = new(Mathf.Sin(a0), 0f, Mathf.Cos(a0));
-                Vector3 o1 = new(Mathf.Sin(a1), 0f, Mathf.Cos(a1));
-                AddQuadUp(verts, norms, tris, i0, o0, o1, i1);
-            }
-
-            // Left & right side boundary rails from player to outer arc
-            AddSideRail(verts, norms, tris, -halfRad, bandWidth * 0.65f);
-            AddSideRail(verts, norms, tris, halfRad, bandWidth * 0.65f);
-
-            var mesh = new Mesh { name = "VacuumConeOutline" };
-            mesh.SetVertices(verts);
-            mesh.SetNormals(norms);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        private static void AddSideRail(List<Vector3> verts, List<Vector3> norms, List<int> tris, float angleRad, float halfThick)
-        {
-            Vector3 dir = new(Mathf.Sin(angleRad), 0f, Mathf.Cos(angleRad));
-            Vector3 perp = new(dir.z, 0f, -dir.x);
-            Vector3 a = dir * 0.08f - perp * halfThick;
-            Vector3 b = dir * 0.08f + perp * halfThick;
-            Vector3 c = dir + perp * halfThick;
-            Vector3 d = dir - perp * halfThick;
-            AddQuadUp(verts, norms, tris, a, d, c, b);
-        }
-
-        private static void AddQuadUp(List<Vector3> verts, List<Vector3> norms, List<int> tris, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
-        {
-            int idx = verts.Count;
-            verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
-            norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up);
-            tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
-            tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
+            if (isOwner) _playerMovement.HandlePlayerMovement(true, true, .62f);
         }
 
         private void FixedUpdate()
@@ -312,6 +376,7 @@ namespace ProgressiveSample
 
             if (isCurrentState)
             {
+                ExtractOpenedVein();
                 DetectSuckables();
                 ProcessSucking();
             }
@@ -319,6 +384,55 @@ namespace ProgressiveSample
             {
                 ProcessPassiveMagnet();
             }
+        }
+
+        private void ExtractOpenedVein()
+        {
+            BaseMineable vein = null;
+            if (_dash && _suckAction != null && _suckAction.enabled && !WorkshopUI.MenuOpen &&
+                currentCapacity < maxCapacity && PlayerUpgrades.PiercingTier >= 2 && ForestExpedition.Instance &&
+                ForestExpedition.Instance.CopperUnlocked)
+                vein = AimedCopperVein();
+            if (vein != _openVein || !vein) _extractionTime = 0f;
+            _openVein = vein;
+            if (!vein) return;
+
+            _extractionTime += Time.fixedDeltaTime;
+            if (_extractionTime < ExtractionTickSeconds) return;
+            _extractionTime -= ExtractionTickSeconds;
+            vein.TryExtractCopper(_dash.damage);
+        }
+
+        private BaseMineable AimedCopperVein()
+        {
+            // A narrow beam works one exposed face. The nearest intact rock also blocks the beam.
+            if (_resourceLayerMask == 0) _resourceLayerMask = 1 << ProceduralNodeFactory.ResolveResourceLayer();
+            Vector3 origin = _suckPoint.position + Vector3.up * .65f;
+            Vector3 direction = _suckPoint.forward;
+            int count = Physics.OverlapCapsuleNonAlloc(origin, origin + direction * ExtractionRange, .32f,
+                _overlapResults, _resourceLayerMask, QueryTriggerInteraction.Ignore);
+            float nearest = float.PositiveInfinity;
+            Collider first = null;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = _overlapResults[i];
+                if (Vector3.Dot(hit.bounds.center - origin, direction) <= 0f) continue;
+                float distance = (hit.ClosestPoint(origin) - origin).sqrMagnitude;
+                if (distance >= nearest) continue;
+                nearest = distance;
+                first = hit;
+            }
+            var vein = first ? first.GetComponentInParent<BaseMineable>() : null;
+            if (!vein || !vein.HasOpenedCopperSeam) return null;
+            Vector3 outward = origin - vein.transform.position;
+            outward.y = 0f;
+            if (Vector3.Dot(outward.normalized, vein.CopperSeamDirection) < .20f) return null;
+            Vector3 tip = vein.CopperSeamPoint - origin;
+            tip.y = 0f;
+            float along = Vector3.Dot(tip, direction);
+            if (along < -.35f || tip.sqrMagnitude > ExtractionRange * ExtractionRange) return null;
+            float tolerance = .60f + .12f * Mathf.Max(0f, along);
+            return (tip - direction * along).sqrMagnitude <= tolerance * tolerance ? vein : null;
         }
 
         private void ProcessPassiveMagnet()
@@ -362,7 +476,7 @@ namespace ProgressiveSample
                 var suckable = col.GetComponentInParent<ISuckable>();
                 if (suckable == null) continue;
                 if (IsBeingSucked(suckable)) continue;
-                if (!suckable.rigidbody) continue;
+                if (!suckable.rigidbody || suckable.rigidbody.isKinematic) continue;
 
                 var dirToTarget = (suckable.rigidbody.position - _suckPoint.position).normalized;
                 var angle = Vector3.Angle(_suckPoint.forward, dirToTarget);
@@ -429,6 +543,7 @@ namespace ProgressiveSample
                 {
                     if (currentCapacity < maxCapacity)
                     {
+                        RestoreRigidbody(state);
                         CaptureItem(suckable);
                         _toRemoveIndices.Add(i);
                         if (currentCapacity >= maxCapacity)
@@ -483,7 +598,7 @@ namespace ProgressiveSample
                 }
             }
 
-            if (reachedFullCapacity || maxCapacityStep >= 1f)
+            if (reachedFullCapacity || currentCapacity >= maxCapacity)
                 OnStopSuck(default);
         }
 
@@ -495,17 +610,21 @@ namespace ProgressiveSample
             if (prefabId >= 0)
                 _fallbackLootPrefabId = prefabId;
 
-            _capturedQueue.Enqueue(new CapturedStack
+            var cargo = new CapturedStack
             {
                 ResourceType = suckable.resourceType,
                 StackAmount = suckable.stackAmount,
                 CompressionTier = suckable.compressionTier,
                 PrefabId = prefabId >= 0 ? prefabId : _fallbackLootPrefabId
-            });
+            };
+            if (_summarizedCount == currentCapacity) AddToSummary(cargo);
+            _capturedQueue.Enqueue(cargo);
 
             if (InstanceHandler.TryGetInstance(out NetworkAudioHelper helper))
                 helper.PlayRandom(_pickupSounds, transform.position, Random.Range(_pitchRange.x, _pitchRange.y));
 
+            if (_backpack && suckable.rigidbody)
+                _backpack.Collect(suckable.resourceType, suckable.rigidbody.position);
             suckable.DespawnLoot();
 
             onCapturedItemsChanged?.Invoke(currentCapacity);
@@ -535,51 +654,132 @@ namespace ProgressiveSample
         public bool TryTakeOneLoot(out Loot loot, out CapturedStack item, ResourceType? onlyType = null)
         {
             loot = null;
-            if (_capturedQueue.Count == 0)
-            {
-                item = default;
-                return false;
-            }
+            if (!TryTakeBatch(1, double.PositiveInfinity, onlyType, out item)) return false;
+            loot = SpawnDeliveryLoot(item);
+            return true;
+        }
 
-            if (onlyType.HasValue)
+        internal bool TryTakeDelivery(double freeSiloSpace, out CapturedStack cargo)
+        {
+            // Roughly twelve initial parcels for large loads. Keep small handoffs individually visible.
+            int slots = Mathf.Max(1, currentCapacity / 12);
+            return TryTakeBatch(slots, freeSiloSpace, null, out cargo);
+        }
+
+        private bool TryTakeBatch(int slotLimit, double freeSiloSpace, ResourceType? onlyType, out CapturedStack cargo)
+        {
+            cargo = default;
+            if (currentCapacity == 0) return false;
+            var first = _capturedQueue.Peek();
+            bool forge = EconomyManager.BypassesSilo(first.ResourceType);
+            bool hasSpace = freeSiloSpace > .001;
+            int taken = 0;
+            if ((!onlyType.HasValue || onlyType.Value == first.ResourceType) && (hasSpace || forge))
             {
-                // Remove the first matching stack while keeping the order of every other stack.
-                int queued = _capturedQueue.Count;
-                bool found = false;
-                item = default;
-                for (int i = 0; i < queued; i++)
+                cargo = _capturedQueue.Dequeue();
+                taken++;
+                // Homogeneous packs never need to rotate their tail.
+                while (taken < slotLimit && _capturedQueue.Count > 0)
                 {
-                    var stack = _capturedQueue.Dequeue();
-                    if (!found && stack.ResourceType == onlyType.Value)
-                    {
-                        item = stack;
-                        found = true;
-                    }
-                    else _capturedQueue.Enqueue(stack);
+                    var next = _capturedQueue.Peek();
+                    if (!CanCombine(cargo, next, forge, freeSiloSpace)) break;
+                    cargo.StackAmount += _capturedQueue.Dequeue().StackAmount;
+                    taken++;
                 }
-                if (!found) return false;
             }
-            else item = _capturedQueue.Dequeue();
+            if (taken < slotLimit && (taken == 0 || forge || freeSiloSpace > cargo.StackAmount))
+            {
+                int remaining = _capturedQueue.Count;
+                for (int i = 0; i < remaining; i++)
+                {
+                    var next = _capturedQueue.Dequeue();
+                    if (taken == 0 && (!onlyType.HasValue || onlyType.Value == next.ResourceType)
+                        && (hasSpace || EconomyManager.BypassesSilo(next.ResourceType)))
+                    {
+                        cargo = next;
+                        forge = EconomyManager.BypassesSilo(next.ResourceType);
+                        taken++;
+                    }
+                    else if (taken > 0 && taken < slotLimit && CanCombine(cargo, next, forge, freeSiloSpace))
+                    {
+                        cargo.StackAmount += next.StackAmount;
+                        taken++;
+                    }
+                    else _capturedQueue.Enqueue(next);
+                }
+            }
+            if (taken == 0) return false;
+            _summarizedCount = -1;
+            onCapturedItemsChanged?.Invoke(currentCapacity);
+            return true;
+        }
 
+        private static bool CanCombine(CapturedStack batch, CapturedStack next, bool forge, double space) =>
+            batch.ResourceType == next.ResourceType && batch.PrefabId == next.PrefabId &&
+            batch.CompressionTier == next.CompressionTier && batch.StackAmount + next.StackAmount <= (forge ? double.MaxValue : space);
+
+        internal Loot SpawnDeliveryLoot(CapturedStack item) =>
+            SpawnCargoAt(item, _backpack ? _backpack.MouthPosition : transform.position);
+
+        private static Loot SpawnCargoAt(CapturedStack item, Vector3 departure)
+        {
+            var prefab = BaseMineable.DefaultLootPrefab;
             if (item.PrefabId >= 0 &&
                 NetworkManager.main != null &&
                 NetworkManager.main.prefabProvider != null &&
                 NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData) &&
-                prefabData.prefab != null)
-            {
-                var spawned = Instantiate(prefabData.prefab, transform.position, Quaternion.identity);
-                loot = spawned.GetComponent<Loot>();
-            }
-            else if (BaseMineable.DefaultLootPrefab != null)
-            {
-                loot = Instantiate(BaseMineable.DefaultLootPrefab, transform.position, Quaternion.identity);
-            }
+                prefabData.prefab && prefabData.prefab.TryGetComponent<Loot>(out var savedPrefab))
+                prefab = savedPrefab;
+            if (!prefab) return null;
+            var loot = Instantiate(prefab, departure, Quaternion.identity);
+            loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
+            return loot;
+        }
 
-            if (loot != null)
-                loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
+        internal SavedBackpack CaptureBackpack()
+        {
+            var saved = new SavedBackpack();
+            if (_capturedQueue.Count == 0) return saved;
+            var catalogue = new List<CapturedStack>();
+            var indices = new Dictionary<(ResourceType, double, int, int), int>();
+            saved.order = new int[_capturedQueue.Count];
+            int index = 0;
+            foreach (var item in _capturedQueue)
+            {
+                var key = (item.ResourceType, item.StackAmount, item.CompressionTier, item.PrefabId);
+                if (!indices.TryGetValue(key, out int id))
+                {
+                    id = catalogue.Count;
+                    indices.Add(key, id);
+                    catalogue.Add(item);
+                }
+                saved.order[index++] = id;
+            }
+            saved.stacks = catalogue.ToArray();
+            return saved;
+        }
 
+        internal void RestoreBackpack(SavedBackpack saved)
+        {
+            ForceCancelSuck();
+            _capturedQueue.Clear();
+            _summarizedCount = -1;
+            _fallbackLootPrefabId = -1;
+            if (saved?.stacks != null && saved.order != null)
+            {
+                // One array index restores one slot. Changes to purchased capacity never discard old cargo.
+                foreach (int id in saved.order)
+                {
+                    if ((uint)id >= (uint)saved.stacks.Length) continue;
+                    var stack = saved.stacks[id];
+                    if ((uint)stack.ResourceType >= ResourceCatalog.ResourceCount ||
+                        !double.IsFinite(stack.StackAmount) || stack.StackAmount <= 0) continue;
+                    stack.CompressionTier = Mathf.Clamp(stack.CompressionTier, 0, ResourceCatalog.CompressionTierScales.Length - 1);
+                    _capturedQueue.Enqueue(stack);
+                    if (stack.PrefabId >= 0) _fallbackLootPrefabId = stack.PrefabId;
+                }
+            }
             onCapturedItemsChanged?.Invoke(currentCapacity);
-            return true;
         }
 
         public void ForceCancelSuck()
@@ -592,33 +792,17 @@ namespace ProgressiveSample
         {
             ForceCancelSuck();
             _capturedQueue.Clear();
+            _summarizedCount = -1;
             onCapturedItemsChanged?.Invoke(0);
         }
 
         public void ReleaseCapturedItems()
         {
+            _summarizedCount = -1;
             while (_capturedQueue.Count > 0)
             {
                 var item = _capturedQueue.Dequeue();
-                Loot loot = null;
-                var offset = Random.insideUnitSphere * 0.5f;
-
-                if (item.PrefabId >= 0 &&
-                    NetworkManager.main != null &&
-                    NetworkManager.main.prefabProvider != null &&
-                    NetworkManager.main.prefabProvider.TryGetPrefabData(item.PrefabId, out var prefabData) &&
-                    prefabData.prefab != null)
-                {
-                    var spawned = Instantiate(prefabData.prefab, transform.position + offset, Quaternion.identity);
-                    loot = spawned.GetComponent<Loot>();
-                }
-                else if (BaseMineable.DefaultLootPrefab != null)
-                {
-                    loot = Instantiate(BaseMineable.DefaultLootPrefab, transform.position + offset, Quaternion.identity);
-                }
-
-                if (loot != null)
-                    loot.ConfigureStack(item.ResourceType, item.StackAmount, item.CompressionTier);
+                SpawnCargoAt(item, transform.position + Random.insideUnitSphere * .5f);
             }
 
             onCapturedItemsChanged?.Invoke(0);

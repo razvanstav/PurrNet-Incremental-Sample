@@ -162,7 +162,24 @@ namespace ProgressiveSample
         public static ResourceInfo Get(ResourceType type)
         {
             int idx = Mathf.Clamp((int)type, 0, Resources.Length - 1);
+            if (ForestArtStyle.Detailed)
+            {
+                if (type == ResourceType.Crystal) return Amethyst;
+                if (type == ResourceType.CoreMatter) return ConfinedCore;
+            }
             return Resources[idx];
+        }
+
+        private static readonly ResourceInfo Amethyst = WithPigment(ResourceType.Crystal,
+            new Color(.73f, .52f, .95f), new Color(.48f, .29f, .76f));
+        private static readonly ResourceInfo ConfinedCore = WithPigment(ResourceType.CoreMatter,
+            new Color(.24f, .88f, .86f), new Color(.12f, .73f, .76f));
+
+        private static ResourceInfo WithPigment(ResourceType type, Color pigment, Color glow)
+        {
+            var r = Resources[(int)type];
+            return new ResourceInfo(type, r.NameRO, r.ShortNameRO, r.BaseValueCr, r.Weight,
+                r.RequiredPiercingTier, r.RingIndex, pigment, glow);
         }
     }
 }

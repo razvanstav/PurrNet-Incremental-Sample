@@ -77,7 +77,7 @@ namespace ProgressiveSample
             new(
                 ResearchId.ShockwaveResonance,
                 "Rezonanță Undă Șoc",
-                "+25% rază & +20% damage AoE la Unda de Șoc Dash per nivel",
+                $"+25% rază și +20% din impact la loviturile secundare pe nivel. La copaci, raza ajunge până la {PlayerDash.MaxWoodShockRadius:0} m.",
                 new[] { 4, 10, 24, 52, 115 }),
             new(
                 ResearchId.CoreMastery,

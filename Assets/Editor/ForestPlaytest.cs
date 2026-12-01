@@ -127,9 +127,9 @@ public static class ForestPlaytest
             Level(UpgradeType.MoveSpeed, 18);
             Level(UpgradeType.FieldRelayCount, 3);
             Level(UpgradeType.InventorySpace, 12);
-            checkpoint.copperCoils = 780;
-            checkpoint.goldIndustry.ingots = 220;
-            checkpoint.crystalIndustry.capacitors = 260;
+            checkpoint.copperCoils = 1230;
+            checkpoint.goldIndustry.ingots = 345;
+            checkpoint.crystalIndustry.capacitors = 415;
             SessionState.SetBool(CoreCheckpointKey, true);
         }
         SessionState.SetInt(PreviewRingKey, ring);
@@ -175,11 +175,11 @@ public static class ForestPlaytest
             damage = GoldExpedition.ObeliskHealth,
             crystalUnlocked = true
         };
-        // Balances at the end of the gold playtest, rounded down, before mining any crystal.
-        checkpoint.goldIndustry = new GoldIndustryState { extractorBuilt = true, extractorLifetimeCoils = 270, ingots = 1 };
+        // The extractor funded both conductors and has 50 unspent coils at crystal entry.
+        checkpoint.goldIndustry = new GoldIndustryState { extractorBuilt = true, extractorLifetimeCoils = 320, ingots = 1 };
         checkpoint.goldRelayPosition = new SavedVector3 { x = -10, z = 613 };
         checkpoint.copperCoils = 50;
-        checkpoint.totalItemsShredded = new BigDouble(25200);
+        checkpoint.totalItemsShredded = new BigDouble(Math.Max(25200, ForestExpedition.ColossusCharge));
         checkpoint.credits = checkpoint.totalCreditsRun = checkpoint.totalCreditsAllTime = new BigDouble(50000);
         StartWithSave(checkpoint);
     }
@@ -214,8 +214,8 @@ public static class ForestPlaytest
             copperForgeTier = monolithDefeated ? 2 : 0,
             quarryRelayBuilt = monolithDefeated,
             quarryRelayPosition = monolithDefeated ? new SavedVector3 { z = 344 } : default,
-            // Final laser consumes 10,000 charge, with up to 1,120 supplied by resin.
-            totalItemsShredded = new BigDouble(monolithDefeated ? 16260 : 8880),
+            // These checkpoints have already opened the quarry.
+            totalItemsShredded = new BigDouble(ForestExpedition.ColossusCharge),
             upgradeLevels = levels
         };
     }

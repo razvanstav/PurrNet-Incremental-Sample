@@ -1,0 +1,279 @@
+Tocătorul Planetar — Ghidul jucătorului
+
+## Prima tură
+„Ești roboțelul din poiană. Tocătorul îți plătește lemnul, iar tu folosești creditele ca să lucrezi mai bine și să descoperi ce se ascunde sub pădure. La început cari fiecare buștean. Mai târziu, dronele țin pădurea în mișcare cât timp tu explorezi următorul inel.”
+
+Pune un prieten să facă prima livrare. Mergi cu el lângă un copac, îndreaptă robotul spre trunchi și apasă **Spațiu**. Ține **clic dreapta** ca să tragi buștenii în rucsac. Apropie-te de tocătorul din poiană și urmărește cum se golește rucsacul, crește stocul și apoi apar creditele.
+
+Arată-i **I** pentru marfă, **B** pentru o îmbunătățire și **K → Traseu** pentru următoarea misiune. Lasă-l să găsească epava după semnal. Pentru o demonstrație a automatizării, revino la poiană după pornirea gaterului și urmărește un buștean de la tăietură până la tocător.
+
+## Ce înseamnă nivelul
+**Actul** spune unde ai ajuns în poveste. **Inelul** este locul fizic de pe planetă. Poți umbla din nou în pădure în timp ce misiunea ta se află în aur.
+
+**Perforare T1–T6** este treapta uneltei. T1 este treapta de pornire. Colosul acordă T2, Monolitul T3, Obeliscul T4 și Hidra T5. Pentru T6 livrezi meteorit și cumperi treapta în magazin. În K și pe HUD poți citi separat treapta, inelul accesibil și misiunea. Campania avansează prin aceste repere, fără o bară de experiență.
+
+**Rangul unei piese** arată câte îmbunătățiri ai cumpărat pentru acea piesă. Un rang de Rucsac adaugă locuri. Un rang de Impact schimbă lovitura. **Nivelul unei cercetări** se cumpără cu jetoane și se păstrează la franciză. **Contractul** este un obiectiv economic secundar cu recompensă proprie.
+
+## Fișa fiecărui nivel
+În versiunea din joc, alege o piesă și nivelul dorit. Vezi efectul piesei la acel nivel și cât costă trecerea de la nivelul precedent. În fișierul de trimis unui prieten, paginile „Niveluri și prețuri”, „Explorator”, „Aspirator”, „Tocător și siloz” și „Drone și relee” conțin aceleași reguli, inclusiv plafoanele și bonusurile de prag. Cele două pagini de cercetare dau separat prețurile celor cinci niveluri ale fiecărei tehnologii.
+
+## Comenzi
+**WASD / săgeți** — mișcare. **Spațiu / clic stânga / Enter** — dash și lovitură. Folosește aceeași lovitură pe trunchiul epavei, gardieni și socluri pregătite. **Clic dreapta ținut** — fasciculul aspiratorului. **I** — detaliile rucsacului.
+
+**K** deschide harta la misiunea principală. În dreapta vezi ce poți face în zona robotului. Ține **Alt** și dă clic pe acel obiectiv ca să-i vezi povestea și traseul. Din **Legendă**, Esc te întoarce la hartă. **M** schimbă scara radarului. **F1** arată comenzile și cotațiile. Rotița sau **+ / −** schimbă zoomul camerei.
+
+**B / Tab** — magazin, inclusiv din teren. Lângă tocător îl poți deschide și cu **E**. În magazin, alege categoria cu o cifră, apoi apasă cifra piesei pentru a cumpăra un nivel. **0 / Backspace** te duce înapoi la categorii. **R** — laborator, franciză și ascensiune. În laborator, **1–8** cumpără cercetarea afișată. **O** — setări. **F** — comută supraturarea tocătorului. **F5** — salvare manuală.
+
+**T** pornește gaterul. **G** montează sau mută un releu. În Cupru, Aur sau Cristal, **Shift + G** alege releul de câmp. La releul carierei, **J** montează un modul pentru forjă. **V** făurește o pană de minerit la forja de la bază sau la releul carierei.
+
+**H** — întoarcere la bază cu marfa. Lângă tocător, după deschiderea destinației, folosește **2** pentru carieră, **3** pentru aur, **4** pentru cristal, **5** pentru meteorit și **6** pentru Miez. În magazin și laborator, cifrele aparțin meniului deschis.
+
+## Cum citești harta
+**K → Traseu** arată unde continui campania. Dacă revii într-un inel deja explorat, butonul **În zonă** te duce la activitatea locală, iar **Campanie** te întoarce la poveste. În pădure poți urmări și gaterul când e disponibil. Radarul și marcajul de pe teren urmăresc obiectivul din dreapta. **K → Planetă** arată povestea și condiția de acces pentru fiecare inel.
+
+Pe harta mare, săgeata verde reprezintă robotul, rombul deschis arată ținta, iar pătratul auriu marchează baza. Arborii și filoanele sunt desenate la scara locală. Pe radarul rotund, robotul este deschis la culoare, baza este aurie, releele sunt albastre, dronele sunt verzi, iar meteoritul de eveniment este portocaliu. Marcajul de la margine indică direcția unui punct aflat dincolo de cadran.
+
+**M** comută razele de 240 m, 750 m și 2,6 km. Nordul este marcat cu N. Distanțele se măsoară de la tocător. În stilul detaliat, borne din lemn marchează adâncimile de 55 și 110 m în pădure. La frontieră, lampa roșie a trepiedului arată o treaptă de perforare încă blocată.
+
+## I · Codrul
+**0–160 m · Lemn · T1.** În mijlocul poienii se află tocătorul. Copacii obișnuiți lasă lemn, cei mari pot da mai multă rășină lângă obiectiv. La **200 Cr câștigate în total**, antena prinde semnalul dronei căzute.
+
+1. La circa **108 m spre nord-est**, un trunchi ține la pământ drona portocalie cu rotorul rupt. Lovește trunchiul, eliberează șasiul și adu-l la tocător. La **760 de biomasă procesată** și **1.600 Cr disponibili**, repară drona lângă bază, în B → Automatizare.
+2. În K, urmărește **arcada din nord-vest (111 m)**, apoi **rădăcina despicată peste stâncă, în nord-est (138 m)**. Taie copaci la cel mult 28 m de rădăcina activă pentru rășină. Lovește cu Spațiu fisura de chihlimbar. Loviturile mecanice pot tăia fiecare rădăcină complet. Laserul grăbește tăierea la 1.150 energie pentru prima și 2.400 pentru a doua.
+3. După prima rădăcină poți lua a doua dronă. Pentru **gaterul opțional**, mergi la șantierul din nord-vestul poienii, la circa 45 m, cu două drone și 600 Cr. Apasă T și urmărește primele 12 transporturi.
+4. **Colosul** se află la 159 m spre nord. Loviturile tale lasă o tăietură permanentă. Pentru ultima lovitură sunt necesare **21.000 de energie**. Cu bonusul maxim de 1.120 din rășină, tocătorul trebuie să proceseze cel puțin **19.880 de lemn**. Când inima este expusă și laserul e încărcat, lovește-o. Cariera se deschide, iar sămânța rămâne acasă.
+
+## II · Cariera de cupru
+**160–380 m · Cupru · T2.** O dungă arămie marchează fisura fiecărui filon. Lovește spre stâncă din partea aceea cu **Spațiu** pentru 50% daune în plus, rotunjite în sus. Apare o despicătură cu interior verde. De la cel mult 6 m, ține **clic dreapta** spre ea. Fasciculul slăbește roca și atrage cuprul desprins. Poți termina filonul și cu lovituri.
+
+1. Du **24 Cu** la bază. Forja trage o bobină din **8 Cu**. Ține **Alt** și apasă **Bobină** în panoul din stânga pentru a vedea pe hartă de unde vine sârma și ce alimentează. Cu trei bobine montezi primul releu cu **G**. Opțional, **V** transformă o bobină într-o **pană de minerit** la forjă sau la releul carierei. Poți purta una. Pana triplează lovitura care deschide fisura unui filon dur. Dacă despicarea obișnuită ar sparge deja roca, păstrezi pana.
+2. Montează sau mută releul în prima galerie, între **235 și 315 m**. Livrează **3.300 Cu**. Mută-l apoi între **315 și 380 m** și livrează **9.000 Cu**. Aceleași livrări alimentează forja. În raza de 6 m a releului, J cumpără două module opționale de **40**, apoi **160 de bobine**. Fiecare adaugă o bobină pe ciclu dacă există cupru.
+3. La **378 m**, adu **1.700 de bobine** la Monolit. Lovește-l cu Spațiu. Când se aprind contactele de pe înfășurări, sparge miezul de **8.500 PV**. Jurnalul numără și minereul din rucsac și din forjă. Poți porni spre Monolit cât timp forja termină bobinele. Din stoc zero, releul și Monolitul cer 13.624 Cu. Cu ambele module ajungi la 15.224 Cu, inclusiv livrările din galerii.
+
+## III · Seifurile de aur
+**380–680 m · Aur · T3.** Primul lingou de aur pune vechea carieră la lucru. Terminalul fix de la intrare primește material înainte să ai un releu mobil.
+
+1. La **388 m**, livrează **6 Au** și așteaptă primul lingou. Alege locul în inel și apasă G. La finalul șantierului pornesc releul mobil aurifer și excavatorul de la vechiul releu de cupru. Excavatorul aduce **o bobină la 8 secunde**.
+2. La **500 m**, lovește primul soclu cu **270 de lingouri și 75 de bobine** în stoc. A doua presă de turnare scurtează ciclul unui lingou la 1,5 s.
+3. La **615 m**, al doilea conductor cere **1.600 de lingouri și 195 de bobine**. După montaj, urmărește cablul luminat până la Obeliscul cu astrolab, la **678 m**. Circuitul se descarcă la fiecare lovitură. Sparge miezul de **120.000 PV** ca să poți extrage cristal. Pentru excavator și ambii conductori intră în producție 11.226 Au și se folosesc 270 de bobine.
+
+## IV · Cavernele
+**680–1.080 m · Cristal · T4.** Cristalul devine condensator, iar lingourile din inelul anterior alimentează turnurile.
+
+1. Du **5 cristale** la terminalul de la **688 m**. Când s-a fabricat primul condensator, apasă G în inel. La terminarea construcției pornesc releul fotonic și sonda de la vechiul releu de aur. Sonda livrează **un lingou la 8 secunde**.
+2. Montează turnurile lovind soclurile în ordine. La **785 m** plătești **135 de condensatoare + 42 de lingouri**. La **910 m**, **410 + 115**. La **1.035 m**, **1.350 + 225**. Urmărește fasciculul de la telescop la filon. Se îngroașă înaintea livrării de două cristale la fiecare 8 s. Al doilea turn scurtează ciclul de presare de la 3 la 1,8 s.
+3. La circa **1.075 m**, unul dintre cele trei capete ale **Hidrei** își apleacă fruntea luminoasă spre tine. Fă dash prin cercul de sub acel cap. Urmărește unde trece lumina. După **12 lovituri corecte** intri în centura de meteoriți. Pentru sondă și cele trei turnuri ai nevoie în total de 9.480 de cristale și 382 de lingouri. Și cristalele livrate automat de turnuri ajung la presă.
+
+## V · Centura de impact
+**1.080–1.600 m · Meteorit · T5.** Fragmentele pe care le minezi aici țin evidența aprovizionării spre Miez. Meteoritul auriu cu fascicul de lumină este un eveniment separat.
+
+Strânge și **livrează 15.000 de unități de meteorit** la tocător sau releu. Un teanc comprimat contează integral. Lângă craterul de la intrare, acul observatorului arată progresul și se aprinde un bec la fiecare sfert de comandă. La tocător, meteoritul îți poate aduce și credite pentru burghiu.
+
+Când ai îndeplinit cota și ai **9.604.000 Cr** disponibili, cumpără **Perforare T6** în **B → Explorator**. Te poți întoarce cu H la tocător și pleca prin portalul 6. Harta păstrează progresul livrărilor. Dacă în salvarea veche ai încheiat comanda de 12.000 de meteorit, ea rămâne îndeplinită. Dacă o aveai în lucru, fiecare unitate livrată contează la noul prag.
+
+## VI · Miezul și finalul
+**1.600–2.500 m · Materie cuantică · T6.** Aici folosești producția strânsă din întreaga planetă ca să trimiți un fragment înapoi în poiana de start.
+
+Du o unitate de materie la regulatorul de la intrare, lângă **1.608 m**, și lovește-l cu Spațiu. Încarcă apoi fiecare rezonator și lovește soclul. Ordinea materialelor de mai jos este **materie / bobine / lingouri / condensatoare**.
+
+• Rezonatorul de la 1.840 m — **10.000 / 190 / 55 / 65**.
+• Rezonatorul de la 2.080 m — **30.000 / 380 / 100 / 120**.
+• Rezonatorul de la 2.300 m — **66.000 / 660 / 190 / 230**.
+
+Cu regulatorul inclus, Miezul cere în total 106.001 unități de materie, 1.230 de bobine, 345 de lingouri și 415 condensatoare.
+
+La reactorul de la **2.450 m**, capacul următorului sigiliu lasă la vedere lumina turcoaz. Lovește cele trei sigilii pe rând. Urmărește fragmentul sau revino cu **H**. Transportul durează **24 s de joc**. Când fragmentul plutește deasupra seminței de lângă tocător, lovește-o cu **Spațiu**. Crește un Colos tânăr. Poți continua explorarea, atelierul, franciza și ascensiunea.
+
+## Cum folosești un releu
+**De câmp.** Poți construi unul chiar în pădure. Primul loc la „Relee de teren” costă **350 Cr** în B → Automatizare. Alege o poiană la cel puțin 16 m de bază și apasă G. În cele trei inele cu releu industrial, apasă Shift + G pentru cel de câmp. La limita de locuri, următoarea amplasare mută cel mai vechi releu de câmp. Pune-l lângă copaci și doboară un trunchi pentru a vedea buștenii porniți spre gura de admisie.
+
+**Industriale.** Releul carierei recunoaște galeria în care livrezi cupru. Releul aurifer deservește topitoria și cel fotonic deservește presa. În fiecare dintre aceste inele, G selectează instalația locală. Terminalele de intrare din Aur și Cristal îți permit să produci prima piesă înainte de montaj.
+
+**Montaj și mutare.** Prima instalare durează **8 s**. La mutare durează **4 s**, iar vechiul punct lucrează până se conectează cel nou. Poți pleca să minezi cât timp se ridică șantierul. Se construiește câte un releu la un moment dat. Timpul deja lucrat se salvează.
+
+**Transport.** La raza de bază, releul atrage obiectele de pe sol de la **11,5 m** și poate descărca rucsacul de la **5,6 m**. Cercetarea pentru raza releelor extinde ambele distanțe. Lemnul și minereul se văd în zbor, iar materialul intră în stoc la sosire. Un transport pornit înainte de relocare își păstrează destinația și galeria. Când silozul e plin, lemnul așteaptă eliberarea spațiului.
+
+## Când te-ai blocat
+**„Unde e rădăcina?”** Deschide K → Traseu. Urmărește rombul până la arcada din nord-vest sau stânca despicată din nord-est. Lovește fisura de chihlimbar de la bază.
+
+**„Am lemn, dar laserul stă pe loc.”** Verifică dacă lemnul se află în rucsac, în zbor sau în siloz. Energia din biomasă crește când tocătorul procesează lemnul. Dacă intrarea e aglomerată, mai mult debit la tocător și mai mult spațiu în siloz te ajută în moduri diferite.
+
+**„Am extras cupru, dar galeria încă cere material.”** Verifică poziția releului carierei pe hartă. Cota se acordă pentru cuprul ajuns prin acel releu, în galeria activă. O livrare la bază produce bobine, dar nu avansează cota locală.
+
+**„Am toate piesele și poarta e închisă.”** Citește pasul activ din K. Soclurile, gardienii și sămânța așteaptă o lovitură fizică. Dacă următorul pas cere o construcție, verifică dacă releul mai afișează timpul de montaj.
+
+## Semnalele utilajelor
+**Tocătorul.** Banda merge când se macină material. Indicatorul silozului urcă odată cu stocul, iar acul cadranului arată căldura motorului. Dacă ai ajuns cu rucsacul plin, verifică spațiul liber și debitul tocătorului.
+
+**Releul.** Pe șantier vezi timpul rămas. La recepție, cele două gheare se deschid și tamburul preia marfa. Lângă releu poți citi destinația ultimei livrări. Chiar și cu silozul plin de lemn, industria activă își poate primi materia primă.
+
+**Forja, topitoria și presa.** Volantul înfășoară sârma de cupru, creuzetul toarnă aur, iar pistonul presează cristalul. Lângă utilaj vezi stocul brut și progresul piesei. Dacă așteaptă material, citește rețeta capitolului. La gater, poți urmări bușteanul de la fierăstrău până la drona de transport.
+
+**Setări.** În O poți schimba rezoluția, afișarea, limita de cadre, sincronizarea verticală, netezirea marginilor, zoomul și volumul. Poți ascunde radarul, schimba magnetul automat și reduce animațiile. Alegerea aspectului planetei se aplică la repornire.
+
+## Cum alegi o piesă
+Magazinul se deschide cu Tab sau B. Alege una dintre cele patru categorii. Pe cardul piesei vezi efectul actual, efectul la nivelul următor și prețul acelui nivel. Ca să-l cumperi, dă clic pe card sau apasă cifra piesei. Când apare „Hartă”, deschide misiunea care deblochează piesa.
+
+• Umpli rucsacul înainte să termini o porțiune de pădure? Ia Rucsac. Dacă și tocătorul e plin când ajungi, ia Siloz pentru spațiu sau Turație pentru a procesa mai repede.
+• Îți trebuie multe lovituri pentru un singur filon? Ia Impact. Dacă ai mai multe filoane strânse la un loc, încearcă Undă de șoc. Dacă pierzi mai mult timp adunând ce cade, ia Rază de aspirare.
+• Vrei mai mult dintr-un copac? Ia Randament. Vrei mai multe credite din aceeași cantitate procesată? Ia Valoare și critice.
+
+## Niveluri și prețuri
+Nivelul piesei pornește de la 0, chiar dacă piesa are deja un efect. Perforarea începe la T1 și indică materialul pe care îl poți sparge. Capitolul și obiectivul se văd în Hartă, cu K. Jocul urmărește separat aceste trei lucruri.
+
+În fișele următoare, L este numărul de niveluri deja cumpărate pentru acea piesă. „75 Cr, ×1,60” înseamnă că următorul nivel costă 75 × 1,60 la puterea L, rotunjit în sus la un credit întreg. Cardul din magazin îți dă prețul final.
+
+„Bonus la 10” înseamnă că efectul afișat se multiplică cu 1,35 la nivelul 10, încă o dată la 20 și tot așa. Se aplică la Impact, Rucsac, Randament, Turație, Siloz și Valoare. Aceste șase piese au niveluri fără plafon de catalog. La Rucsac, locurile din siloz se adaugă după bonus.
+
+Din momentul deschiderii Cuprului, trei piese au un preț suplimentar. Dacă ai deja Impact 8, Randament 5 sau Undă de șoc 3, următoarea treaptă a piesei respective costă de trei ori prețul obișnuit. Factorul crește cu ×1,18 pentru fiecare nivel deja cumpărat peste prag, până la zece creșteri.
+
+## Explorator
+• Impact. Pornești cu 5 daune. Primele cinci trepte dau 6, 7, 10, 15 și 20. Un copac de 12 PV cade din două lovituri de la prima treaptă. Formula este 5 + 0,6 × L², cu bonus la 10 și rotunjire la întreg. Prima treaptă costă 65 Cr, apoi ×1,55.
+• Propulsie. Dash-ul pornește cu o viteză maximă de 20 m/s. La L1 ajunge la 21,6 m/s, iar la L5 la 26,8 m/s. Formula este 20 + 1,6 × L^0,9 m/s, până la L30. Primul nivel costă 520 Cr, apoi ×2,20. Dash-ul durează 0,3 s. Poți porni următorul după 0,45 s de la începutul celui precedent.
+• Viteză. Mersul obișnuit pornește de la 8 m/s și ajunge la 8 + 0,9 × L^0,85 m/s. Maximum L35. Primul nivel costă 105 Cr, apoi ×1,72.
+• Rucsac. Pornești cu 20 de locuri. Extensiile oferă 20 + 6 × L locuri, cu bonus la 10. Se adaugă apoi locurile din silozul actual. Primul nivel costă 75 Cr, apoi ×1,60. Fără bonus din siloz, L1 dă 26 de locuri, L5 dă 50 și L10 dă 108.
+• Randament. Cantitatea de bază este 2 + 1,5 × L^1,15, cu bonus la 10. Contează și tipul nodului, adâncimea și combo-ul. Ajută și încărcătura dronelor și a gaterului. Primul nivel costă 95 Cr, apoi ×1,55.
+• Perforare. Fiecare din cele cinci trepte adaugă un nivel la T1. Vezi pagina „Perforare T1–T6” pentru condițiile fiecăreia.
+
+## Perforare T1–T6
+• T1 · Lemn. Pornești în Codrul de Biomasă.
+• T2 · Cupru. Dobori Arborele-Colos la marginea pădurii. Primești treapta odată cu deschiderea carierei.
+• T3 · Aur. Termini galeriile și deschizi Monolitul de cupru.
+• T4 · Cristal. Montezi cei doi conductori și spargi Obeliscul aurifer.
+• T5 · Meteorit. Montezi cele trei turnuri și învingi Hidra prismatică.
+• T6 · Materie de Miez. După Hidră, livrezi în total 15.000 de unități de meteorit, apoi cumperi Perforare în Explorator cu 9.604.000 Cr. Livrările anterioare rămân înregistrate după Franciză sau Ascensiune, iar T6 se recumpără cu creditele noii runde.
+
+Perforarea îți dă și limita superioară a inelelor în care pot lucra dronele. Pentru a le trimite atât de departe trebuie îmbunătățită separat Raza dronelor.
+
+## Aspirator
+• Rază de aspirare. Cu clic dreapta ținut, fluxul robotului ajunge la 8 + 1,4 × L metri în față. Maximum L35, adică 57 m. Primul nivel costă 90 Cr, apoi ×1,52.
+• Tracțiune. Multiplică forța care aduce obiectele până la robot. Efectul este 1 + 0,25 × L^1,05, până la L30. Primul nivel costă 110 Cr, apoi ×1,56. Dacă obiectele sunt în fascicul, dar rămân în urmă, aceasta este piesa potrivită.
+• Undă de șoc. La început, un dash poate lovi un singur copac sau filon. La L1–L4 poate atinge două ținte în total, iar de la L5, trei. Ce întâlnești direct pe traseu are prioritate. Raza crește cu 1,4 m pe nivel, până la 16,8 m în minereu la L12, înainte de cercetare. În lemn, unda ajunge la maximum 4 m. Primul nivel costă 280 Cr, apoi ×1,75.
+
+Magnetul automat, activ implicit, strânge obiectele foarte apropiate când lași clicul drept. Raza lui crește de la 2,5 m până la 5,2 m odată cu raza de aspirare. Îl poți comuta din Setări.
+
+## Tocător și siloz
+• Turație. Pornești cu 60 rpm. Formula este 60 + 28 × L^1,18, cu bonus la 10. Primul nivel costă 85 Cr, apoi ×1,55.
+• Siloz. Primești 72 + 30 × L^1,25 unități de depozitare, cu bonus la 10. La fiecare 16 unități întregi adăugate peste cele 72 inițiale câștigi și un loc în rucsac. Primul nivel costă 65 Cr, apoi ×1,40. Doar Siloz L1 îți dă 102 capacitate și un loc în plus în rucsac.
+• Lame paralele. O lamă la început, încă una pe nivel, maximum opt lame la L7. Primul nivel costă 480 Cr, apoi ×3,40. Prima rădăcină deschide L1, a doua deschide L2. După Colos poți ajunge la L7.
+• Valoare și critice. Creditele primite au multiplicatorul 1 + 0,35 × L^1,15, cu bonus la 10. Separat, șansa de critică pleacă de la 5%, crește cu 1,5 puncte procentuale pe nivel și se oprește la 55%. Primul nivel costă 150 Cr, apoi ×1,65.
+
+Debitul în unități pe secundă este turația efectivă împărțită la 60, înmulțită cu numărul de lame. Cu 120 rpm și trei lame, tocătorul procesează șase unități pe secundă cât timp are material.
+
+## Turbo și bursă
+F comută turbo pentru tocător. Turația ajunge la ×2,5 cât timp e activ. Dacă atingi 100% căldură, utilajul scade la ×0,55 până se răcește. Cu utilajul rece și fără cercetare, ai aproximativ 7,4 s până la supraîncălzire. Poți opri turbo cu F înainte de limită.
+
+O măcinare critică plătește inițial ×5 și are 12% șansă să dea 1 JC. Catalizator Critic le îmbunătățește pe ambele. Valoare și critice schimbă șansa ca măcinarea să fie critică.
+
+Bursa cotează doar materiile care pot fi vândute în acel moment. În mod normal, un val ține 45 s. Resursa marcată BOOM primește ×1,65–2,50 înainte de cercetare, iar celelalte resurse cotate primesc aproximativ ×0,85–1,30. Când o materie intră pe traseul industrial al capitolului, urmărește producția în piese. F1 arată cotațiile disponibile.
+
+Cr/s este media ultimelor trei secunde de venit în joc. Soldul de Cr este suma pe care o poți cheltui. Pentru Franciză contează cât ai câștigat în toată runda, inclusiv ce ai cheltuit.
+
+## Drone și relee
+În stânga, fila **Drone** arată cine lucrează cu resursa inelului, cât transportă și cât a livrat flota din acea resursă în sesiunea curentă. O dronă blocată la siloz își păstrează marfa. În **Relee active**, săgețile trec prin stațiile din zona ta. Gaterul și celelalte instalații continuă să lucreze când pleci.
+• Flotă de drone. Primești o dronă pe nivel, până la 12. Prima reparație costă 1.600 Cr, apoi prețul se triplează la fiecare nivel. De exemplu, a doua costă 4.800 Cr. Prima cere recuperarea șasiului și 760 de biomasă procesată. Rădăcina din apus permite drona a doua, cea din răsărit permite a treia. După Colos poți extinde întreaga flotă.
+• Laser și viteză. Factorul de propulsie este 1 + 0,18 × L, până la L30. Primul nivel costă 360 Cr, apoi ×1,70. AI Neural Drone multiplică acest factor. Dronele zboară mai repede, taie mai repede și cară mai mult.
+• Raza dronelor. Inelul maxim este 1 + L, până la inelul 6 la L5. Primul nivel costă 450 Cr, apoi ×10. Dincolo de T1 trebuie să ai și perforarea corespunzătoare. Laserul și Raza devin disponibile după repararea primei drone.
+• Relee de teren. Oferă un loc pentru un releu obișnuit pe nivel, până la șase. Primul nivel costă 350 Cr, apoi ×3,20. G pune un releu pe teren, la cel puțin 16 m de bază. În zonele cu releu industrial, Shift+G alege releul obișnuit. Când toate locurile sunt ocupate, muți cel mai vechi releu obișnuit. Stațiile de Cupru, Aur și Cristal au costuri proprii și locuri separate.
+
+## Cine mai lucrează
+Înainte de gater, dronele libere aleg dintre inelele la care ajung, după valoarea estimată a unui transport pe secundă. Țin cont de curs, distanță și randament. O dronă rămasă în pădure poate tăia singură copaci.
+
+Gaterul se poate porni cu două drone și 600 Cr după rădăcina din apus. Taie la intervale de 4,5 s când are de lucru și poate stoca șase încărcături. Randamentul stabilește volumul unei încărcături. Două drone fac naveta între gater și tocător. Dacă pleci în Cupru înainte de gater, o dronă rămâne repartizată pădurii când ai una disponibilă.
+
+• Forja din carieră transformă 8 Cu într-o bobină. Poți monta două module, în ordine, cu 40 și 160 de bobine. Fiecare adaugă o bobină pe ciclu dacă există suficient minereu. Lângă releul de cupru apeși J.
+• Excavatorul din Cupru se pornește cu primul lingou din Aur. Produce o bobină la 8 s.
+• Sonda din Aur se pornește cu primul condensator din Cristal. Produce un lingou la 8 s.
+• Fiecare turn de cristal livrează două cristale la 8 s la presă. Al doilea turn scurtează turnarea unui condensator de la 3 s la 1,8 s.
+
+## Rucsac și materii
+Rucsacul numără obiecte fizice. Un pachet comprimat ocupă un singur loc și livrează toate unitățile din el. Așa poți duce mai mult de 20 de unități în primele 20 de locuri. Culorile de compresie sunt natural, bronz, auriu, cyan, violet și solar. Pragurile nominale sunt 1, 10, 100, 2.500, 100.000 și 5.000.000. Un pachet parțial poate avea altă cantitate.
+
+Valorile de mai jos sunt Cr pentru o unitate vândută înainte de bursă, critice și bonusuri. În capitolul propriu, materiile industriale intră mai întâi în producția indicată.
+
+• Lemn · 2 Cr. Bușteanul are scoarță și inele la capete. Tocătorul îl transformă în credite și încarcă laserul pentru Colos.
+• Cupru · 32 Cr. Așchia arămie are patină verde. În carieră, 8 unități produc o bobină la forjă.
+• Aur · 650 Cr. Pepita păstrează o bucată de cuarț. În Seifuri, 6 unități produc un lingou. Primul conductor scurtează ciclul de la 3 la 1,5 s.
+• Cristal · 15.000 Cr. Prisme violete cu vârfuri deschise. În Caverne, 5 unități produc un condensator.
+• Meteorit · 450.000 Cr. Piatra întunecată are urme de jar. Livrările contează pentru T6, apoi merg la vânzare.
+• Materie de Miez · 25.000.000 Cr. Un miez turcoaz prins între două arce metalice. Până la al treilea sigiliu alimentează reactorul. După sigilii, surplusul și livrările noi pot fi vândute.
+
+## Copaci și filoane
+Un nod este un copac sau un filon pe care îl poți sparge cu dash. PV înseamnă puncte de viață. La marginea interioară a fiecărui inel, rezistența de bază este **10 PV pentru lemn**, **65 pentru cupru**, **420 pentru aur**, **650 pentru cristal**, **2.400 pentru meteorit** și **9.500 pentru materia cuantică**.
+
+Mai adânc în inel, nodurile au mai multe PV și un randament mai mare. Aproape de o frontieră poți vedea materiale din ambele inele. Treapta de perforare stabilește ce poți sparge. Dacă un filon rezistă prea mult, încearcă unul de lângă intrare.
+
+Un copac bogat are un halou auriu. În stilul detaliat, un filon bogat are trei arce la bază, în culoarea mineralului. La aceeași adâncime, ambele au de 2,2 ori mai multe PV și un factor de recoltă de trei ori mai mare. Un nod obișnuit poate reapărea după **35 s**. Meteoritul temporar are fascicul înalt și dă jetoane dacă îl spargi personal.
+
+## Piese și monede
+• Bobine, lingouri și condensatoare. Sunt stocuri industriale. Le câștigi din forjă, monetărie și presă sau din automatizările aferente. Plătești construcțiile din aceste stocuri, inclusiv atunci când o construcție cere două sau mai multe materiale.
+• Rășină. Tai copaci în raza de 28 m a țintei forestiere active pentru a încărca laserul. Rășina este înregistrată direct la obiectiv. La Colos poate acoperi până la 1.120 din cele 21.000 necesare.
+• Șasiu de dronă. Îl recuperezi din epava de la început și îl aduci la tocător. Fragmentul expediat din reactor și Sămânța Colosului din poiana de start sunt obiective ale finalului.
+• Cr · Credite. Plătesc piesele de atelier și anumite construcții. Tocătorul, aliajele vândute și contractele pot aduce Cr.
+• JC · Jetoane de cercetare. Le primești din contracte, meteoriți aurii și uneori din măcinări critice. Le cheltuiești în Laborator.
+• AC · Acțiuni corporative. Le revendici prin Franciză. Măresc încasările și finanțează Ascensiunea.
+• FM · Fragmente de Miez. Le primești prin Ascensiune. Dau un multiplicator permanent de credite. Materia cuantică extrasă și fragmentul final al poveștii au utilizări separate.
+
+## Rețetele rafinăriei
+Cu cercetarea Cuptor Industrial de Aliaje, rafinăria poate consuma automat marfă din siloz și plăti Cr. Alege cea mai avansată rețetă pentru care are stoc. În carieră, bobinele pentru construcție au prioritate. Celelalte aliaje vândute apar la contorul de producție.
+
+Cantitatea este pentru o piesă. Factorul de lângă ea multiplică valoarea brută a acelei cantități înainte de celelalte bonusuri.
+
+• Brichetă Biomasă · 10 lemn · ×1,65.
+• Bobină de Cupru · 8 cupru · ×1,85 la vânzare. În carieră bobina se păstrează pentru construcții.
+• Monedă Bronz Pur · 14 cupru · ×2,05.
+• Lingou Imperial · 6 aur · ×2,25 la vânzare.
+• Condensator Fotonic · 5 cristale · ×2,55 la vânzare.
+• Celulă Supraîncărcată · 9 cristale · ×2,80.
+• Placă Titan Orbital · 4 meteorit · ×3,10.
+• Nucleu Singularitate · 3 materie de Miez · ×3,60.
+
+## Cercetare 1–4
+R deschide Laboratorul. În interior, tastele 1–8 cumpără cercetarea corespunzătoare. Toate au cinci niveluri și rămân cumpărate după Franciză și Ascensiune. Cele cinci prețuri de pe fiecare rând sunt în JC și corespund, în ordine, nivelurilor 1, 2, 3, 4 și 5.
+
+• 1 · Turbine Criogenice. 2 / 5 / 12 / 28 / 60 JC. Fiecare nivel reduce încălzirea turbo cu 14% din ritmul de bază și adaugă 22% din răcirea de bază. La L5 ai 30% din încălzirea inițială și răcire ×2,10.
+• 2 · Catalizator Critic. 3 / 7 / 16 / 35 / 75 JC. Fiecare nivel adaugă 1,5 la multiplicatorul critic de bază ×5 și trei puncte procentuale la șansa inițială de 12% de a primi un JC la critică. La L5 ai ×12,5 și 27%.
+• 3 · AI Neural Drone. 4 / 10 / 22 / 48 / 100 JC. Adaugă ×0,25 pe nivel la factorul de propulsie al dronelor. La L5 multiplică propulsia cumpărată în magazin cu 2,25. Încărcătura unei drone libere crește cu viteza, după relația randament × factorul inelului × (0,65 + 0,35 × propulsia totală).
+• 4 · Cuptor Industrial de Aliaje. 3 / 8 / 18 / 40 / 90 JC. L1 deschide vânzarea de aliaje. De la L1 la L5 timpii de ciclu sunt 4,80 / 4,08 / 3,36 / 2,64 / 1,92 s. Numărul maxim de piese per ciclu urcă de la una la cinci. Pentru aliajele vândute, fiecare nivel după primul adaugă 20% din prețul de bază al rețetei.
+
+## Cercetare 5–8
+• 5 · Algoritm Bursier. 3 / 8 / 18 / 42 / 95 JC. Multiplică bonusul BOOM cu 1,15 / 1,30 / 1,45 / 1,60 / 1,75.
+• 6 · Sinergie Franciză (AC). 5 / 14 / 32 / 70 / 150 JC. Bonusul de venit per acțiune crește de la 10% la 16 / 22 / 28 / 34 / 40%.
+• 7 · Rezonanță Undă Șoc. 4 / 10 / 24 / 52 / 115 JC. La fiecare nivel adaugă 25% din raza de bază și 20 de puncte procentuale la dauna indirectă a undei. Aceasta pornește de la 70% din impact și ajunge la 170% la L5. Cumpără mai întâi Undă de șoc pentru a avea o rază de extins.
+• 8 · Măiestrie Miez & Relee. 6 / 16 / 38 / 85 / 180 JC. Fiecare nivel adaugă 35% la fragmentele estimate de Ascensiune și 20% la razele de colectare ale releelor. La L5 ai fragmente ×2,75 și rază ×2.
+
+## Contracte opționale
+Contractul de pe HUD este o recompensă secundară pe care o încasezi automat. Progresul vine din ce ai făcut deja, în ordinea contractelor. Misiunea de poveste și următoarea frontieră se văd separat pe hartă.
+
+• 1. Recoltează 5 noduri → 35 Cr + 1 JC.
+• 2. Câștigă 150 Cr în rundă → 75 Cr + 1 JC.
+• 3. Recoltează 15 noduri în total → 140 Cr + 1 JC.
+• 4. Pune în funcțiune prima dronă → 220 Cr + 2 JC.
+• 5. Obține perforare T2 → 450 Cr + 2 JC.
+• 6. Sparge un meteorit auriu de eveniment → 800 Cr + 3 JC.
+• 7. Câștigă 5.000 Cr în rundă → 1.800 Cr + 3 JC.
+• 8. Obține perforare T3 → 4.500 Cr + 4 JC.
+• 9. Produce cinci aliaje → 9.000 Cr + 4 JC. Contează și bobinele fabricate pentru stocul carierei.
+• 10. Lansează prima Franciză → 25.000 Cr + 6 JC.
+
+Apoi se repetă trei obiective cu praguri în creștere. Primul set cere 45 de noduri în total, doi meteoriți aurii și 20 de aliaje. Fiecare set adaugă 20 de noduri, un meteorit și zece aliaje la praguri.
+
+## Combo și meteorit
+Lovește un nod căruia îi poți provoca daune. Continuă în cel mult 4,5 secunde pentru a păstra seria. Fiecare treaptă adaugă 10% la randamentul recoltării. Zece trepte dau ×2. După expirarea timpului, seria pornește din nou.
+
+Meteoritul auriu este evenimentul cu un fascicul înalt, vizibil și în pădure. Primul poate apărea după 35 s. Ai 55 s să-l spargi, iar următorul apare după o nouă așteptare de 75 s. Uită-te lângă locul în care erai când a apărut.
+
+Sparge-l personal cu dash. Primești resursa asociată treptei de perforare și 2 JC la T1–T3, 3 JC la T4–T5 sau 4 JC la T6. Randamentul de bază al evenimentului este ×3,5 față de factorul inelului. Meteoritul auriu disponibil încă din pădure și meteoritul industrial din inelul V au roluri diferite.
+
+## Franciză și Ascensiune
+Dacă vrei să vezi povestea până la capăt din prima rundă, poți lăsa ambele opțiuni pentru după victorie. Le găsești în Laborator.
+
+• Franciză. La 100.000 Cr câștigate în rundă poți revendica AC. Numărul este partea întreagă a lui (Cr câștigate în rundă / 25.000)^0,45. La prag primești o acțiune. Bonusul global din AC este 1 + AC × bonusul per acțiune, inițial 0,10.
+• Ascensiune. La minimum 50 AC primești partea întreagă a lui (AC / 25)^0,55 × bonusul Măiestrie Miez. Acțiunile sunt consumate. Toate FM acumulate dau un al doilea multiplicator de venit, (1 + FM)^1,5. El se înmulțește cu bonusul AC.
+
+Ambele încep o rundă cu soldul Cr, venitul rundei și silozul obișnuit la zero. Se golesc rucsacul și releele de teren obișnuite și se resetează piesele de magazin. Cercetarea, JC, piesele industriale și progresul poveștii se păstrează. Perforarea se reface până la frontieră, maximum T5. Dacă ai gater, păstrezi până la două drone de transport deținute. Dacă ai deschis Cuprul fără gater, păstrezi cel mult una.
+
+## Salvare și revenire
+Jocul solo salvează automat la aproximativ 25 s. Poți și salva manual din Laborator. Când revii, sistemul estimează cel mult 12 ore de producție. Stocul inițial, spațiul în siloz, turația tocătorului, utilajele montate și dronele tale limitează cât poți primi.
+
+Cuprul poate continua să devină bobine, excavatorul să dea bobine, iar sonda și turnurile să alimenteze industria următoare. Valoarea criticelor la măcinarea offline folosește o medie. Pentru obiectivele care cer lovituri, montaj sau întoarcere la sămânță, reia jocul pe hartă.

@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 namespace ProgressiveSample
 {
     // The mineable owns its collider, drops and damage feedback. These children only supply its surface.
-    internal sealed class OreDepositArt
+    internal sealed partial class OreDepositArt
     {
         private const int Limestone = 0, Copper = 4, Patina = 8, Granite = 12, Quartz = 16, Gold = 20;
         private const int Slate = 24, Ice = 28, Violet = 32, Obsidian = 36, Ember = 40, Alloy = 44, Plasma = 48;
@@ -19,12 +19,14 @@ namespace ProgressiveSample
             0x968991, 0xBAACAE, 0xDDD6CE, 0xFFF4DC, // milk quartz
             0xA56418, 0xD29126, 0xF5C13D, 0xFFE880, // electrum
             0x243751, 0x344765, 0x485A78, 0x64738F, // blue slate
-            0x167597, 0x22ADC3, 0x59DCE0, 0xBDFFF2, // aquamarine
-            0x4A427E, 0x64549E, 0x9278BF, 0xBFA1DA, // violet crystal roots
+            0x6962AC, 0x927FDB, 0xC6AFF6, 0xE6EBFF, // cleaved crystal highlights
+            0x362657, 0x613786, 0x9750AD, 0xBC82CF, // amethyst
             0x292639, 0x3D3745, 0x55464B, 0x755752, // iron crust
             0xA63830, 0xDA462A, 0xFF7935, 0xFFD379, // cooling fracture
             0x252A3D, 0x44435F, 0x65627A, 0x9892A2, // planetary anchor
-            0x732EB5, 0xA24FE2, 0xDC80FF, 0xFFCAFF  // core matter
+            0x066682, 0x159FB2, 0x3DDFDB, 0xA7FFF3, // confined core plasma
+            0x9C663E, 0xB88654, 0xD4A56E, 0xF5CD92, // fresh heartwood
+            0x3B302A, 0x564436, 0x71573E, 0x83684D  // dry bark
         };
         private static readonly Mesh[,] Shapes = new Mesh[5, 8];
         private static Mesh _orbit;
@@ -50,6 +52,8 @@ namespace ProgressiveSample
             if (_albedo) Object.Destroy(_albedo);
             if (_metallic) Object.Destroy(_metallic);
             if (_emission) Object.Destroy(_emission);
+            ResetCargo();
+            ResetSurveyPosts();
         }
 
         internal static void Attach(Transform node, ResourceType type, int layer, bool rich)
@@ -71,8 +75,9 @@ namespace ProgressiveSample
                     case ResourceType.Meteorite: art.MeteoriteDeposit(variant); break;
                     case ResourceType.CoreMatter: art.CoreDeposit(variant); break;
                 }
+                art.AddExposedMineral(type, variant);
                 if (rich) art.AddSurveyMarks(type);
-                Shapes[kind, meshIndex] = art.Bake($"Zăcământ {type} {variant + 1}");
+                Shapes[kind, meshIndex] = art.Bake($"Zăcământ {type} {variant + 1}", keepReadable: type == ResourceType.Copper);
             }
             Render(node, Shapes[kind, meshIndex], layer);
             if (type != ResourceType.CoreMatter) return;
@@ -100,9 +105,9 @@ namespace ProgressiveSample
 
         private static void MakeSurface()
         {
-            var baseColor = new Color32[Colors.Length];
-            var metal = new Color32[Colors.Length];
-            var glow = new Color32[Colors.Length];
+            var baseColor = new Color32[64];
+            var metal = new Color32[64];
+            var glow = new Color32[64];
             for (int i = 0; i < Colors.Length; i++)
             {
                 int rgb = Colors[i];
@@ -116,9 +121,9 @@ namespace ProgressiveSample
                 // A faint neutral floor lets BaseMineable's normal emission flash reach the dark matrix as well.
                 glow[i] = luminous ? baseColor[i] : new Color32(68, 68, 68, 255);
             }
-            _albedo = Strip("Minerale · pigment", baseColor, false);
-            _metallic = Strip("Minerale · luciu", metal, true);
-            _emission = Strip("Minerale · lumină", glow, false);
+            _albedo = EngravedSurface(baseColor);
+            _metallic = Swatches("Minerale · luciu", metal, true);
+            _emission = Swatches("Minerale · lumină", glow, false);
             _surface = MaterialPalette.CreateDynamic(Color.white, 1f, 0f, new Color(.22f, .22f, .22f));
             _surface.name = "Minerale · suprafață fațetată";
             MaterialPalette.SetTexture(_surface, _albedo);
@@ -130,32 +135,75 @@ namespace ProgressiveSample
             if (_surface.HasProperty("_EmissionMap")) _surface.SetTexture("_EmissionMap", _emission);
         }
 
-        private static Texture2D Strip(string name, Color32[] pixels, bool linear)
+        private static Texture2D Swatches(string name, Color32[] pixels, bool linear)
         {
-            var strip = new Texture2D(pixels.Length, 1, TextureFormat.RGBA32, false, linear)
+            var strip = new Texture2D(8, 8, TextureFormat.RGBA32, false, linear)
                 { name = name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
             strip.SetPixels32(pixels);
             strip.Apply(false, true);
             return strip;
         }
 
+        private static Texture2D EngravedSurface(Color32[] baseColor)
+        {
+            const int tileSize = 64, width = 8 * tileSize;
+            var pixels = new Color32[width * width];
+            for (int swatch = 0; swatch < Colors.Length; swatch++)
+            {
+                int family = swatch - swatch%4;
+                int left = (swatch%8)*tileSize, bottom = (swatch/8)*tileSize;
+                float phase = swatch * 1.71f;
+                Color pigment = baseColor[swatch];
+                for (int y = 0; y < tileSize; y++)
+                for (int x = 0; x < tileSize; x++)
+                {
+                    float u = x/(float)tileSize, v = y/(float)tileSize;
+                    float inclusion = Mathf.PerlinNoise(u*4f+phase, v*3f+33f);
+                    float grain = Mathf.PerlinNoise(u*23f+23f, v*21f+phase);
+                    float cleavage = Mathf.Repeat(u*1.93f-v*.87f + phase + inclusion*.37f, 1);
+                    float shade = .85f + inclusion*.25f + grain*.14f;
+                    Color color = pigment;
+                    if (family == Copper && inclusion < .36f)
+                        color = Color.Lerp(color, baseColor[Patina+2], Mathf.Clamp01((.36f-inclusion)*6f));
+                    if (family == Obsidian && inclusion < .42f)
+                        shade *= .74f + .26f*Mathf.Clamp01((inclusion-.22f)*5f);
+                    // Interrupt each narrow bright fracture with patches of unbroken stone.
+                    if (inclusion > .36f && cleavage < .021f) shade *= 1.26f;
+                    else if (cleavage < .045f && inclusion > .38f) shade *= .78f;
+                    color *= shade;
+                    color.a = 1;
+                    pixels[(bottom+y)*width + left+x] = color;
+                }
+            }
+            var atlas = new Texture2D(width, width, TextureFormat.RGBA32, true, false)
+                { name = "Minerale · clivaj și incluziuni", filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+            atlas.SetPixels32(pixels);
+            atlas.Apply(true, true);
+            return atlas;
+        }
+
         private void Face(Vector3 a, Vector3 b, Vector3 c, int swatch)
         {
             int index = _vertices.Count;
             _vertices.Add(a); _vertices.Add(b); _vertices.Add(c);
-            Vector2 uv = new((swatch + .5f) / Colors.Length, .5f);
-            _uv.Add(uv); _uv.Add(uv); _uv.Add(uv);
+            Vector2 tile = new(swatch%8, swatch/8);
+            // Inset each face into its own pigment cell; adjacent triangles vary the fracture direction.
+            Vector2 p = (tile + new Vector2(.12f,.14f)) / 8;
+            Vector2 q = (tile + new Vector2(.87f,.21f)) / 8;
+            Vector2 r = (tile + new Vector2(.44f,.87f)) / 8;
+            if ((index / 3) % 2 == 0) { _uv.Add(p); _uv.Add(q); _uv.Add(r); }
+            else { _uv.Add(q); _uv.Add(r); _uv.Add(p); }
             _indices.Add(index); _indices.Add(index + 1); _indices.Add(index + 2);
         }
 
-        private Mesh Bake(string name)
+        private Mesh Bake(string name, bool keepReadable = false)
         {
             var mesh = new Mesh { name = name };
             mesh.SetVertices(_vertices);
             mesh.SetUVs(0, _uv);
             mesh.SetTriangles(_indices, 0);
             mesh.RecalculateNormals();
-            mesh.UploadMeshData(true);
+            mesh.UploadMeshData(!keepReadable);
             return mesh;
         }
 
@@ -291,6 +339,7 @@ namespace ProgressiveSample
             for (int i = 0; i < sides; i++)
             {
                 int j = (i + 1) % sides;
+                Face(bottom[j], bottom[i], foot, root);
                 Quad(bottom[i], bottom[j], shoulder[j], shoulder[i], Tone(root));
                 Quad(shoulder[i], shoulder[j], head[j], head[i], body + i % 4);
                 Face(head[i], head[j], tip, Tone(crown + 1));

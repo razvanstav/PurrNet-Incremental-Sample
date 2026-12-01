@@ -43,14 +43,14 @@ namespace ProgressiveSample
 
         private static readonly ContractInfo[] CuratedContracts =
         {
-            new("Taie 5 noduri cu Dash",          ContractGoalType.HarvestNodes,       5,       35,      1),
-            new("Măcinare: 150 Cr",               ContractGoalType.EarnCreditsRun,     150,     75,      1),
-            new("Taie 15 noduri",                 ContractGoalType.HarvestNodes,       15,      140,     1),
-            new("Cumpără 1 Dronă [B → 4 → 1]",    ContractGoalType.DeployDrones,       1,       220,     2),
-            new("Deblochează Inelul 2 (Cupru)",   ContractGoalType.UnlockPiercingTier, 2,       450,     2),
+            new("Recoltează 5 noduri",            ContractGoalType.HarvestNodes,       5,       35,      1),
+            new("Câștigă 150 Cr",                 ContractGoalType.EarnCreditsRun,     150,     75,      1),
+            new("Recoltează 15 noduri",           ContractGoalType.HarvestNodes,       15,      140,     1),
+            new("Pune în funcțiune prima dronă",  ContractGoalType.DeployDrones,       1,       220,     2),
+            new("Obține perforare T2",            ContractGoalType.UnlockPiercingTier, 2,       450,     2),
             new("Sparge 1 Meteorit de Aur",       ContractGoalType.SmashGoldenMeteors, 1,       800,     3),
-            new("Strânge 5K Cr în run",           ContractGoalType.EarnCreditsRun,     5000,    1800,    3),
-            new("Deblochează Inelul 3 (Aur)",     ContractGoalType.UnlockPiercingTier, 3,       4500,    4),
+            new("Câștigă 5.000 Cr",               ContractGoalType.EarnCreditsRun,     5000,    1800,    3),
+            new("Obține perforare T3",            ContractGoalType.UnlockPiercingTier, 3,       4500,    4),
             new("Produce 5 Aliaje [R → 4]",       ContractGoalType.CraftAlloys,        5,       9000,    4),
             new("Lansează 1 Franciză [R]",        ContractGoalType.CompletePrestige,   1,       25000,   6)
         };
@@ -120,7 +120,7 @@ namespace ProgressiveSample
             {
                 double target = 25 + cycle * 20;
                 double cr = 2500.0 * Math.Pow(2.2, Math.Min(cycle, 25));
-                return new ContractInfo($"Taie {target:F0} noduri", ContractGoalType.HarvestNodes, target, cr, 2 + Math.Min(cycle, 5));
+                return new ContractInfo($"Recoltează {target:F0} noduri", ContractGoalType.HarvestNodes, target, cr, 2 + Math.Min(cycle, 5));
             }
 
             if (pattern == 1)
@@ -159,12 +159,12 @@ namespace ProgressiveSample
                 ? $"{new BigDouble(prog).Format()}/{new BigDouble(c.TargetValue).Format()}"
                 : $"{Math.Floor(prog):F0}/{c.TargetValue:F0}";
 
-            string rewardStr = c.RewardJc > 0
-                ? $"+{new BigDouble(c.RewardCredits).Format()} Cr, +{c.RewardJc} JC"
-                : $"+{new BigDouble(c.RewardCredits).Format()} Cr";
+            BigDouble multiplier = EconomyManager.Instance ? EconomyManager.Instance.PrestigeGlobalMultiplierBig : BigDouble.One;
+            string rewardStr = $"+{(new BigDouble(c.RewardCredits) * multiplier).Format()} Cr";
+            if (c.RewardJc > 0) rewardStr += $", +{c.RewardJc} JC";
 
-            return $"<color=#FBBF24>MISIUNE #{_contractIndex + 1}:</color> {c.TitleRO}  <color=#56F08A>[{progStr}]</color>\n" +
-                   $"<size=86%><color=#94A3B8>Recompensă: {rewardStr}</color></size>";
+            return $"{c.TitleRO}   <color=#ABD9BD>{progStr}</color>\n" +
+                   $"<size=93%><color=#D3CBBC>Contract opțional   ·   {rewardStr}</color></size>";
         }
 
         private void CheckCompletion()

@@ -12,6 +12,8 @@ namespace ProgressiveSample
 
         private Rigidbody _rigidbody;
         private Vector3 _baseLocalScale = Vector3.one;
+        private MeshFilter _specimen;
+        private MeshRenderer _specimenRenderer;
         private Renderer[] _renderers;
         private MeshFilter[] _meshFilters;
         private Mesh[] _originalMeshes;
@@ -39,6 +41,16 @@ namespace ProgressiveSample
         {
             _rigidbody = GetComponent<Rigidbody>();
             _baseLocalScale = transform.localScale;
+            if (ForestArtStyle.Detailed)
+            {
+                _specimen = GetComponentInChildren<MeshFilter>(true);
+                if (_specimen) _specimenRenderer = _specimen.GetComponent<MeshRenderer>();
+                if (_specimenRenderer)
+                {
+                    ApplyCompressionVisuals();
+                    return;
+                }
+            }
             _renderers = GetComponentsInChildren<Renderer>(true);
             _meshFilters = GetComponentsInChildren<MeshFilter>(true);
             _originalMeshes = new Mesh[_meshFilters.Length];
@@ -128,6 +140,20 @@ namespace ProgressiveSample
 
         private void ApplyCompressionVisuals()
         {
+            if (_specimenRenderer)
+            {
+                _specimen.sharedMesh = OreDepositArt.CargoMesh(_resourceType);
+                _specimenRenderer.sharedMaterial = OreDepositArt.CargoMaterial(_resourceType, _compressionTier);
+                // Fit the uncompressed model to the original physical bundle. The root owns tier scale.
+                if (_specimen.transform != transform)
+                {
+                    _specimen.transform.localPosition = Vector3.zero;
+                    _specimen.transform.localRotation = Quaternion.identity;
+                    _specimen.transform.localScale = _resourceType == ResourceType.Wood ?
+                        new Vector3(.43f, .43f, .72f) : Vector3.one * .72f;
+                }
+                return;
+            }
             // Swap mesh for non-wood rings (Copper/Meteorite nugget, Gold coin, Crystal/Core shard)
             if (_meshFilters != null && _originalMeshes != null)
             {

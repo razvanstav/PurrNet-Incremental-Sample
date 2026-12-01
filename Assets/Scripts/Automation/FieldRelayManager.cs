@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using PurrNet;
-using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -10,10 +9,10 @@ namespace ProgressiveSample
     /// <summary>
     /// Deployable Field Extraction Relays ([G]):
     /// Lets the player drop up to 6 procedural 3D relay pylons anywhere across the 5 km planet.
-    /// Walking near any Relay instantly beams carried backpack stacks straight into the central Silo,
+    /// Completed relays receive carried stacks for the central silo or the active industry,
     /// and each Relay periodically vacuums nearby loose loot directly into the Silo.
     /// </summary>
-    public class FieldRelayManager : MonoBehaviour
+    public partial class FieldRelayManager : MonoBehaviour
     {
         public static FieldRelayManager Instance { get; private set; }
         public const int QuarryRelayCost = 3;
@@ -25,22 +24,26 @@ namespace ProgressiveSample
             public GameObject Root;
             public Transform Crystal;
             public Transform Halo;
-            public Transform Label;
             public Transform FocusLens;
+            public RelayIntakeArt Intake;
+            public WorkshopProcessArt Process;
             public double PressCycleSeconds;
             public Material GlowMat;
             public Rect? WorkshopFootprint;
             public float VacuumTimer;
             public float PopupCooldown;
+            public float BlockedUntil;
+            public float DeliveryUntil;
+            public string LastDelivery;
         }
 
         private readonly List<RelayNode> _relays = new();
         private readonly List<Vector3> _positionsView = new();
         private readonly Collider[] _sweepBuffer = new Collider[32];
-        private Camera _mainCam;
         private float _playerDrainTimer;
         private float _fullSiloWarnCooldown;
         private int _lootLayerMask = -1;
+        private Base _depot;
         private RelayNode _quarryRelay;
         private RelayNode _goldRelay;
         private RelayNode _crystalRelay;
@@ -55,6 +58,25 @@ namespace ProgressiveSample
         public int ActiveRelayCount => _relays.Count - (QuarryRelayBuilt ? 1 : 0) - (_goldRelay != null ? 1 : 0) - (_crystalRelay != null ? 1 : 0);
         public int MaxRelayCount => PlayerUpgrades.FieldRelayCount;
         public IReadOnlyList<Vector3> RelayPositions => _positionsView;
+        internal MachineStatus GetRelayStatus(int index, out Transform machine)
+        {
+            var relay = _relays[index];
+            machine = relay.Root.transform;
+            return ReadStatus(relay);
+        }
+
+        internal bool TryGetIndustryStatus(ResourceType resource, out MachineStatus status)
+        {
+            var station = resource switch
+            {
+                ResourceType.Copper when EconomyManager.Instance && EconomyManager.Instance.CopperExtractorBuilt => _quarryRelay,
+                ResourceType.Gold => _goldRelay,
+                ResourceType.Crystal => _crystalRelay,
+                _ => null
+            };
+            status = station == null ? default : ReadStatus(station);
+            return station != null;
+        }
 
         public event Action<Vector3, bool> OnRelayDeployed; // (pos, wasRelocated)
 
@@ -97,13 +119,19 @@ namespace ProgressiveSample
             if (!_goldDrill && _goldRelay != null && EconomyManager.Instance != null && EconomyManager.Instance.GoldDrillBuilt)
             {
                 _goldDrill = GoldDrillVisual.Build(_goldRelay.Root.transform);
-                _goldRelay.Label.GetComponent<TMP_Text>().text = "SONDĂ AURIFERĂ · 1 lingou / 8 s";
             }
             if (EconomyManager.Instance != null && EconomyManager.Instance.CopperExtractorBuilt && _quarryRelay != null)
             {
                 if (!_excavatorWheel) _excavatorWheel = BuildExcavator(_quarryRelay.Root.transform);
-                _excavatorWheel.Rotate(Vector3.up, -100f * Time.deltaTime, Space.Self);
+                var economy = EconomyManager.Instance;
+                if (economy.CopperCoils < int.MaxValue)
+                {
+                    float phase = (float)(economy.CaptureGoldIndustry().extractorOre / AlloyRefineryController.CopperPerCoil);
+                    _excavatorWheel.localRotation = Quaternion.Euler(0, 0, 90) *
+                        Quaternion.AngleAxis(-phase * (WorkshopUI.ReducedMotion ? 360f : 720f), Vector3.up);
+                }
             }
+            AdvanceConstruction(Time.deltaTime);
             HandleRelayHotkeys();
             UpdateRelays();
         }
@@ -117,14 +145,9 @@ namespace ProgressiveSample
 
         private void HandleRelayHotkeys()
         {
-            if (CoreVictoryUI.BlocksGameInput) return;
+            if (WorkshopUI.MenuOpen) return;
             var kb = Keyboard.current;
             if (kb == null || (!kb.gKey.wasPressedThisFrame && !kb.jKey.wasPressedThisFrame)) return;
-
-            bool menuOpen = (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
-                            (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
-            if (menuOpen) return;
 
             var player = PlayerSuck.LocalInstance;
             if (player == null) return;
@@ -141,6 +164,11 @@ namespace ProgressiveSample
                         $"Modul de forjă · {economy.CopperCoils}/{economy.NextCopperForgeCost} bobine";
                     FloatingTextManager.Spawn(playerPos + Vector3.up * 2f, hint, new Color(1f, 0.72f, 0.24f));
                 }
+                return;
+            }
+            if (IsBuilding)
+            {
+                FloatingTextManager.Spawn(playerPos + Vector3.up * 2f, BuildStatusText, WorkshopUI.Honey);
                 return;
             }
             if (ForestExpedition.Instance != null && ForestExpedition.Instance.CopperUnlocked && InQuarry(playerPos) &&
@@ -173,7 +201,7 @@ namespace ProgressiveSample
             {
                 FloatingTextManager.Spawn(
                     player.transform.position + Vector3.up * 2.1f,
-                    "Cumpără RELEE CÂMP [B → 4]!",
+                    "Relee de teren · [B] → Automatizare",
                     new Color(1.00f, 0.72f, 0.24f),
                     1.05f,
                     1.4f);
@@ -195,27 +223,7 @@ namespace ProgressiveSample
                 return;
             }
 
-            bool relocated = false;
-            if (ActiveRelayCount >= MaxRelayCount)
-            {
-                DestroyRelayAt(_relays.FindIndex(IsOrdinaryRelay));
-                relocated = true;
-            }
-
-            SpawnRelayAt(playerPos);
-            WorldVfxManager.SpawnTeleportBurst(playerPos, new Color(0.20f, 0.92f, 1.00f));
-            ProceduralAudioBank.PlayWarp();
-
-            FloatingTextManager.Spawn(
-                playerPos + Vector3.up * 3.0f,
-                relocated
-                    ? $"⚡ RELEU RELOCAT ({ActiveRelayCount}/{MaxRelayCount})"
-                    : $"⚡ RELEU PLASAT ({ActiveRelayCount}/{MaxRelayCount})",
-                new Color(0.24f, 0.92f, 1.00f),
-                1.18f,
-                1.5f);
-
-            OnRelayDeployed?.Invoke(playerPos, relocated);
+            TryDeployFieldRelay(playerPos);
         }
 
         private bool IsOrdinaryRelay(RelayNode relay) => relay != _quarryRelay && relay != _goldRelay && relay != _crystalRelay;
@@ -252,12 +260,7 @@ namespace ProgressiveSample
             return BiomeRingCatalog.GetAtDistance(radius).ResourceType == resource;
         }
 
-        private bool InUpgradeRange(Vector3 position)
-        {
-            Vector3 offset = position - QuarryRelayPosition;
-            offset.y = 0f;
-            return offset.sqrMagnitude <= ForgeUpgradeRange * ForgeUpgradeRange;
-        }
+        private bool InUpgradeRange(Vector3 position) => AlloyRefineryController.WithinForgeRange(position, QuarryRelayPosition);
 
         public bool TryUpgradeQuarryForge(Vector3 position)
         {
@@ -271,42 +274,10 @@ namespace ProgressiveSample
             return true;
         }
 
-        public bool TryDeployQuarryRelay(Vector3 position)
-        {
-            if (ForestExpedition.Instance == null || !ForestExpedition.Instance.CopperUnlocked || !InQuarry(position)) return false;
-            bool relocated = QuarryRelayBuilt;
-            if (!relocated && (EconomyManager.Instance == null || !EconomyManager.Instance.TrySpendCopperCoils(QuarryRelayCost)))
-                return false;
-            RestoreQuarryRelay(true, position);
-            SaveManager.Instance?.SaveGame();
-            WorldVfxManager.SpawnTeleportBurst(position, new Color(0.20f, 0.92f, 1.00f));
-            ProceduralAudioBank.PlayWarp();
-            FloatingTextManager.Spawn(position + Vector3.up * 3f, relocated ? "Releu de carieră mutat" : "Carieră conectată la forjă",
-                new Color(0.24f, 0.92f, 1f));
-            OnRelayDeployed?.Invoke(position, relocated);
-            return true;
-        }
-
         public void RestoreQuarryRelay(bool built, Vector3 position)
         {
             if (_quarryRelay != null) DestroyRelayAt(_relays.IndexOf(_quarryRelay));
             if (built && InQuarry(position)) _quarryRelay = SpawnRelayAt(position, true);
-        }
-
-        public bool TryDeployGoldRelay(Vector3 position)
-        {
-            var econ = EconomyManager.Instance;
-            if (econ == null || CopperExpedition.Instance == null || !CopperExpedition.Instance.GoldUnlocked || !InGold(position)) return false;
-            bool built = econ.CopperExtractorBuilt;
-            if (!built && !econ.TryBuildCopperExtractor()) return false;
-            if (!QuarryRelayBuilt) RestoreQuarryRelay(true, CopperExpedition.Instance.MonolithPosition - Vector3.forward * 50f);
-            RestoreGoldRelay(position);
-            ProceduralAudioBank.PlayWarp();
-            WorldVfxManager.SpawnTeleportBurst(position, Color.yellow);
-            FloatingTextManager.Spawn(position + Vector3.up * 3f, built ? "Releu aurifer mutat" : "Excavatorul extrage cupru · Releu aurifer activ", Color.yellow);
-            SaveManager.Instance?.SaveGame();
-            OnRelayDeployed?.Invoke(position, built);
-            return true;
         }
 
         public void RestoreGoldRelay(Vector3 position)
@@ -317,25 +288,6 @@ namespace ProgressiveSample
             if (!built && GoldExpedition.Instance.CrystalUnlocked) return;
             if (!built || !InGold(position)) position = GoldExpedition.Instance.GoldEntryPosition;
             _goldRelay = SpawnRelayAt(position, gold: true);
-        }
-
-        public bool TryDeployCrystalRelay(Vector3 position)
-        {
-            var econ = EconomyManager.Instance;
-            if (econ == null || GoldExpedition.Instance == null || !GoldExpedition.Instance.CrystalUnlocked ||
-                !InRing(position, ResourceType.Crystal)) return false;
-            bool relocated = econ.GoldDrillBuilt;
-            if (!relocated && !econ.TryBuildGoldDrill()) return false;
-            if (_goldRelay == null) RestoreGoldRelay(GoldExpedition.Instance.GoldEntryPosition);
-            RestoreCrystalRelay(position);
-            SaveManager.Instance?.SaveGame();
-            var glow = new Color(.84f, .52f, 1f);
-            WorldVfxManager.SpawnTeleportBurst(position, glow);
-            ProceduralAudioBank.PlayWarp();
-            FloatingTextManager.Spawn(position + Vector3.up * 3f,
-                relocated ? "Releu fotonic mutat" : "Sonda auriferă a pornit · Releu fotonic activ", glow);
-            OnRelayDeployed?.Invoke(position, relocated);
-            return true;
         }
 
         public void RestoreCrystalRelay(Vector3 position)
@@ -387,6 +339,7 @@ namespace ProgressiveSample
             var wheel = AddPart("Roată cu cupe", rig, ProceduralMeshKit.GetSawbladeMesh(), metal, axle, Vector3.one * 1.65f);
             wheel.localRotation = Quaternion.Euler(0, 0, 90);
             AddPart("Butuc", wheel, ProceduralMeshKit.GetCoinMesh(), yellow, Vector3.down * .09f, new Vector3(1f, 2.5f, 1f));
+            if (ForestArtStyle.Detailed) RelayWorkshopArt.BucketWheel(wheel);
             return wheel;
         }
 
@@ -397,25 +350,33 @@ namespace ProgressiveSample
             root.transform.SetParent(transform, false);
             root.transform.position = worldPos;
             bool workshop = ForestArtStyle.Detailed && (quarry || gold || photonic);
-            ResourceType workshopType = quarry ? ResourceType.Copper : gold ? ResourceType.Gold : ResourceType.Crystal;
+            ResourceType workshopType = quarry ? ResourceType.Copper : gold ? ResourceType.Gold : photonic ? ResourceType.Crystal : ResourceType.Wood;
             if (workshop)
                 RelayWorkshopArt.Build(root.transform, workshopType);
+            else if (quarry)
+                RelayWorkshopArt.CompactWindingBench(root.transform);
 
             var steelMat = MaterialPalette.Get(new Color(0.16f, 0.20f, 0.27f), 0.55f, 0.70f);
             var glowColor = photonic ? new Color(.76f, .33f, 1f) : gold ? new Color(1f, .78f, .21f) : new Color(0.18f, 0.90f, 1.00f);
             var glowMat = MaterialPalette.CreateDynamic(glowColor, 0.90f, 0.30f, glowColor * 1.25f);
 
             // Base pedestal + tall antenna pylon + spinning energy crystal + orbital halo + sky beam
-            AddPart("Pedestal", root.transform, ProceduralMeshKit.GetChassisMesh(), steelMat,
+            RelayIntakeArt intake = null;
+            Transform crystal = null, halo = null;
+            if (ForestArtStyle.Detailed) intake = new RelayIntakeArt(root.transform, workshopType);
+            else
+            {
+                AddPart("Pedestal", root.transform, ProceduralMeshKit.GetChassisMesh(), steelMat,
                 Vector3.zero, new Vector3(0.95f, 0.45f, 0.95f));
-            AddPart("Pylon", root.transform, ProceduralMeshKit.GetPylonMesh(), steelMat,
+                AddPart("Pylon", root.transform, ProceduralMeshKit.GetPylonMesh(), steelMat,
                 Vector3.zero, new Vector3(0.95f, 1.25f, 0.95f));
-            var crystal = AddPart("CoreCrystal", root.transform, ProceduralMeshKit.GetCrystalMesh(), glowMat,
+                crystal = AddPart("CoreCrystal", root.transform, ProceduralMeshKit.GetCrystalMesh(), glowMat,
                 new Vector3(0f, 3.0f, 0f), new Vector3(1.05f, 1.45f, 1.05f));
-            var halo = AddPart("EnergyHalo", root.transform, ProceduralMeshKit.GetPylonHaloMesh(), glowMat,
+                halo = AddPart("EnergyHalo", root.transform, ProceduralMeshKit.GetPylonHaloMesh(), glowMat,
                 new Vector3(0f, 2.35f, 0f), new Vector3(1.15f, 0.65f, 1.15f));
+            }
             Transform focusLens = null;
-            if (photonic)
+            if (photonic && !workshop)
             {
                 var platen = AddPart("Presa de condensatori", root.transform, ProceduralMeshKit.GetChassisMesh(), steelMat,
                     new Vector3(1.24f, 0, 0), new Vector3(.73f, .72f, .73f));
@@ -427,6 +388,11 @@ namespace ProgressiveSample
                 focusLens = AddPart("Lentilă de focalizare", platen, ProceduralMeshKit.GetPylonHaloMesh(), lensMat,
                     Vector3.up * 1.85f, new Vector3(.84f, .85f, .84f));
             }
+            else if (photonic)
+            {
+                focusLens = AddPart("Lentilă de focalizare", root.transform, ProceduralMeshKit.GetPylonHaloMesh(), glowMat,
+                    new Vector3(-2.03f,1.04f,-.41f),new Vector3(.74f,.60f,.74f));
+            }
 
             // Subtle tall cyan sky-beam so the player can spot their Field Relay across dense forests
             var beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -435,24 +401,14 @@ namespace ProgressiveSample
             beam.transform.SetParent(root.transform, false);
             beam.transform.localPosition = workshop ? new Vector3(0f, 7.1f, 0f) : new Vector3(0f, 11f, 0f);
             beam.transform.localScale = workshop ? new Vector3(.06f, 3.8f, .06f) : new Vector3(0.14f, 11f, 0.14f);
+            if (intake != null)
+            {
+                beam.transform.position = intake.Beacon + Vector3.up * 3.6f;
+                beam.transform.localScale = new Vector3(.038f,3.6f,.038f);
+            }
             var beamMr = beam.GetComponent<MeshRenderer>();
             beamMr.sharedMaterial = glowMat;
             beamMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-            // Floating billboard label
-            var labelGo = new GameObject("RelayLabel");
-            labelGo.transform.SetParent(root.transform, false);
-            labelGo.transform.localPosition = workshop ? new Vector3(0f, 2.45f, 3.65f) : new Vector3(0f, 4.65f, 0f);
-            var tmp = labelGo.AddComponent<TextMeshPro>();
-            var anyTmp = FindFirstObjectByType<TMP_Text>();
-            if (anyTmp != null && anyTmp.font != null) tmp.font = anyTmp.font;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.fontSize = 2.8f;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.textWrappingMode = TextWrappingModes.NoWrap;
-            tmp.text = gold ? (EconomyManager.Instance.CopperExtractorBuilt ? "RELEU AURIFER · [G] Mută" : "POST AURIFER · Descarcă aur aici") : quarry
-                ? "<color=#FFBF79>RELEU DE CARIERĂ</color>\n<size=78%>Transfer la bază · [G] Mută</size>"
-                : "<color=#38BDF8>RELEU EXTRACȚIE</color>\n<size=78%>Transfer automat → Bază</size>";
 
             var node = new RelayNode
             {
@@ -460,7 +416,8 @@ namespace ProgressiveSample
                 Root = root,
                 Crystal = crystal,
                 Halo = halo,
-                Label = labelGo.transform,
+                Intake = intake,
+                Process = workshop || quarry ? new WorkshopProcessArt(root.transform, workshopType) : null,
                 FocusLens = focusLens,
                 GlowMat = glowMat,
                 WorkshopFootprint = workshop ? RelayWorkshopArt.Footprint(worldPos, workshopType) : null,
@@ -469,6 +426,7 @@ namespace ProgressiveSample
             };
 
             _relays.Add(node);
+            MachineStatusSign.Register(root.transform, new Vector3(1.1f, 2.7f, .4f), () => ReadStatus(node));
             _positionsView.Add(worldPos);
             if (workshop) UpdateWorkshopClearance();
             if (photonic) RefreshCrystalPress(node);
@@ -482,19 +440,80 @@ namespace ProgressiveSample
             node.PressCycleSeconds = economy.CapacitorCycleSeconds;
             bool focused = node.PressCycleSeconds < EconomyManager.CapacitorSeconds;
             node.FocusLens.gameObject.SetActive(focused);
-            string title = economy.GoldDrillBuilt ? "RELEU FOTONIC · [G] Mută" : "PRESĂ FOTONICĂ";
-            string recipe = focused ? "Lentilă activă" : $"{EconomyManager.CrystalPerCapacitor} cristale";
-            string duration = node.PressCycleSeconds.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("ro-RO"));
-            node.Label.GetComponent<TMP_Text>().text = $"{title}\n<size=78%>{recipe} · 1 condensator / {duration} s</size>";
+        }
+
+        private MachineStatus ReadStatus(RelayNode node)
+        {
+            var econ = EconomyManager.Instance;
+            if (!econ) return new MachineStatus("Releu", "", "În așteptare", "", WorkshopUI.Muted);
+            if (node == _crystalRelay)
+            {
+                string action = econ.GoldDrillBuilt ? "G · Mută" : "";
+                bool pressing = econ.CrystalOre >= EconomyManager.CrystalPerCapacitor;
+                string detail = $"Cristal {MachineStatus.Quantity(econ.CrystalOre)} · Condensatoare {MachineStatus.Quantity(econ.PhotonicCapacitors)}";
+                if (econ.PhotonicCapacitors == int.MaxValue)
+                    return new MachineStatus("Presă fotonică", action, "Stoc de ieșire plin", detail, MachineStatus.Warning);
+                var progress = (float)(econ.CaptureCrystalIndustry().pressSeconds / EconomyManager.CapacitorSeconds);
+                return pressing
+                    ? new MachineStatus("Presă fotonică", action, $"Presează · {econ.CapacitorCycleSeconds:0.#} s/ciclu", detail,
+                        new Color32(218, 183, 255, 255), progress)
+                    : new MachineStatus("Presă fotonică", action, "Așteaptă cristal",
+                        $"Cristal {Math.Floor(econ.CrystalOre):0}/{EconomyManager.CrystalPerCapacitor} · Condensatoare {MachineStatus.Quantity(econ.PhotonicCapacitors)}", WorkshopUI.Muted);
+            }
+            if (node == _goldRelay)
+            {
+                string action = econ.CopperExtractorBuilt ? "G · Mută" : "";
+                string stock = $"Aur brut {MachineStatus.Quantity(econ.GoldOre)} · Lingouri {MachineStatus.Quantity(econ.GoldIngots)}";
+                if (econ.GoldIngots == int.MaxValue)
+                    return new MachineStatus("Atelier aurifer", action, "Stoc de ieșire plin", stock, MachineStatus.Warning);
+                if (econ.GoldDrillBuilt)
+                    return new MachineStatus("Sondă auriferă", action, $"Extrage · 1 lingou/{EconomyManager.GoldDrillSecondsPerIngot:0} s",
+                        $"Lingouri în stoc {MachineStatus.Quantity(econ.GoldIngots)}", WorkshopUI.Honey,
+                        (float)(econ.CaptureCrystalIndustry().goldDrillSeconds / EconomyManager.GoldDrillSecondsPerIngot));
+                if (EconomyManager.RoutesToGoldMint(ResourceType.Gold))
+                    return econ.GoldOre >= EconomyManager.GoldPerIngot
+                        ? new MachineStatus("Topitorie de aur", action, "Topește un lingou", stock, WorkshopUI.Honey,
+                            (float)(econ.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds))
+                        : new MachineStatus("Topitorie de aur", action, "Așteaptă aur brut",
+                            $"Aur {Math.Floor(econ.GoldOre):0}/{EconomyManager.GoldPerIngot} · Lingouri {MachineStatus.Quantity(econ.GoldIngots)}", WorkshopUI.Muted);
+                return ReadTransfer(node, "Releu aurifer", action, econ);
+            }
+            if (node == _quarryRelay)
+            {
+                var player = PlayerSuck.LocalInstance;
+                bool atForge = ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked && player && InUpgradeRange(player.transform.position);
+                bool canUpgrade = atForge && econ.NextCopperForgeCost > 0 && EconomyManager.RoutesToCopperForge(ResourceType.Copper);
+                string action = canUpgrade ? "G Mută · J Modul" : "G Mută";
+                if (atForge && !econ.HasCopperWedge) action += canUpgrade ? " · V Pană" : " · V Pană (1 bobină)";
+                if (econ.CopperExtractorBuilt)
+                {
+                    if (econ.CopperCoils == int.MaxValue)
+                        return new MachineStatus("Excavator", action, "Stoc de bobine plin", "Cheltuie bobine la atelier", MachineStatus.Warning);
+                    string stock = $"{MachineStatus.Quantity(econ.CopperCoils)} bobine în stoc";
+                    if (atForge && econ.HasCopperWedge) stock += " · Pană echipată";
+                    return new MachineStatus("Excavator", action, "Extrage cupru", stock,
+                        new Color32(255, 185, 133, 255), (float)(econ.CaptureGoldIndustry().extractorOre / AlloyRefineryController.CopperPerCoil));
+                }
+                if (atForge && node.BlockedUntil <= Time.time && node.DeliveryUntil <= Time.time)
+                    return new MachineStatus("Releu carieră", action, "Așteaptă marfă",
+                        econ.HasCopperWedge ? "Pană de minerit echipată" : "Pană de minerit · 1 bobină", WorkshopUI.Muted);
+                return ReadTransfer(node, "Releu carieră", action, econ);
+            }
+            return ReadTransfer(node, "Releu de câmp", "", econ);
+        }
+
+        private static MachineStatus ReadTransfer(RelayNode node, string title, string action, EconomyManager econ)
+        {
+            if (node.BlockedUntil > Time.time && econ.IsSiloFull)
+                return new MachineStatus(title, action, "Transfer blocat", "Siloz plin la bază", MachineStatus.Warning, 1f);
+            if (node.DeliveryUntil > Time.time)
+                return new MachineStatus(title, action, "Transferă resurse", node.LastDelivery, WorkshopUI.Mint);
+            return new MachineStatus(title, action, "Așteaptă marfă", "Atrage resursele din apropiere", WorkshopUI.Muted);
         }
 
         private void UpdateRelays()
         {
             if (_relays.Count == 0) return;
-
-            if (_mainCam == null)
-                _mainCam = Camera.main;
-            Quaternion camRot = _mainCam != null ? _mainCam.transform.rotation : Quaternion.identity;
 
             float dt = Time.deltaTime;
             float rangeMult = ResearchManager.RelayRangeMultiplier;
@@ -511,13 +530,13 @@ namespace ProgressiveSample
             {
                 var r = _relays[i];
                 if (r.Root == null) continue;
+                r.Intake?.Tick(dt);
+                r.Process?.Tick(econ);
 
                 if (r.Crystal != null)
                     r.Crystal.Rotate(0f, 85f * dt, 0f, Space.Self);
                 if (r.Halo != null)
                     r.Halo.Rotate(0f, -65f * dt, 25f * dt, Space.Self);
-                if (r.Label != null && _mainCam != null)
-                    r.Label.rotation = camRot;
                 if (r.PopupCooldown > 0f)
                     r.PopupCooldown -= dt;
 
@@ -543,17 +562,17 @@ namespace ProgressiveSample
                 }
             }
 
-            // Instant rapid backpack transfer when player stands near any Field Relay
-            if (nearestTransferRelay != null && player != null && player.currentCapacity > 0 && econ != null)
+            if (nearestTransferRelay != null && player != null && player.currentCapacity > 0 && econ != null && DepotReady())
             {
-                if (econ.IsSiloFull && !player.FirstForgeCargo().HasValue)
+                if (_depot.AvailableSiloSpace(econ) <= .001 && !player.FirstForgeCargo().HasValue)
                 {
+                    nearestTransferRelay.BlockedUntil = Time.time + 1f;
                     if (_fullSiloWarnCooldown <= 0f)
                     {
                         _fullSiloWarnCooldown = 1.8f;
                         FloatingTextManager.Spawn(
                             nearestTransferRelay.Position + Vector3.up * 3.4f,
-                            "SILOZ PLIN! Mărește RPM sau Silozul",
+                            "Siloz plin · Mărește turația sau silozul",
                             new Color(1.00f, 0.42f, 0.32f),
                             1.00f,
                             1.3f);
@@ -565,50 +584,28 @@ namespace ProgressiveSample
                     if (_playerDrainTimer <= 0f)
                     {
                         _playerDrainTimer = 0.07f;
-                        double transferredUnits = 0.0;
-                        double copper = 0;
-                        double gold = 0;
-                        double crystal = 0;
-                        int bursts = 0;
-                        while (bursts < 3 && player.currentCapacity > 0)
+                        for (int burst = 0; burst < 3 && player.currentCapacity > 0; burst++)
                         {
-                            ResourceType? onlyType = null;
-                            if (econ.IsSiloFull)
-                            {
-                                onlyType = player.FirstForgeCargo();
-                                if (!onlyType.HasValue) break;
-                            }
-                            if (!player.TryTakeOneLoot(out var spawnedLoot, out var stack, onlyType)) break;
-                            if (spawnedLoot != null) spawnedLoot.DespawnLoot();
-
-                            double accepted = econ.DepositToSilo(stack.ResourceType, stack.StackAmount, allowSingleStackOverflow: true);
-                            transferredUnits += accepted;
-                            if (stack.ResourceType == ResourceType.Copper) copper += accepted;
-                            if (stack.ResourceType == ResourceType.Gold) gold += accepted;
-                            if (stack.ResourceType == ResourceType.Crystal) crystal += accepted;
-                            bursts++;
-                        }
-
-                        if (copper > 0 && nearestTransferRelay == _quarryRelay)
-                            CopperExpedition.Instance?.NotifyQuarryDelivery(nearestTransferRelay.Position, copper);
-                        if (transferredUnits > 0.0 && nearestTransferRelay.PopupCooldown <= 0f)
-                        {
-                            nearestTransferRelay.PopupCooldown = 0.65f;
-                            FloatingTextManager.Spawn(
-                                nearestTransferRelay.Position + Vector3.up * 3.2f,
-                                RelayDeliveryText(transferredUnits, copper, gold, crystal),
-                                new Color(0.24f, 0.92f, 1.00f),
-                                0.92f,
-                                1.0f);
+                            if (!player.TryTakeDelivery(_depot.AvailableSiloSpace(econ), out var stack)) break;
+                            var loot = player.SpawnDeliveryLoot(stack);
+                            Vector3 departure = loot ? loot.transform.position : player.transform.position;
+                            _depot.Launch(loot, stack.ResourceType, stack.StackAmount, departure,
+                                nearestTransferRelay.Position, nearestTransferRelay == _quarryRelay);
                         }
                     }
                 }
             }
         }
 
+        private bool DepotReady()
+        {
+            if (!_depot) _depot = FindAnyObjectByType<Base>();
+            return _depot;
+        }
+
         private void SweepGroundLootAround(RelayNode relay, float radius, EconomyManager econ)
         {
-            if (econ == null) return;
+            if (econ == null || !DepotReady()) return;
 
             if (_lootLayerMask < 0)
             {
@@ -620,10 +617,6 @@ namespace ProgressiveSample
             if (count <= 0) return;
 
             int swept = 0;
-            double totalAmount = 0.0;
-            double copper = 0;
-            double gold = 0;
-            double crystal = 0;
 
             for (int i = 0; i < count && swept < 6; i++)
             {
@@ -631,45 +624,55 @@ namespace ProgressiveSample
                 if (col == null || !col.enabled) continue;
                 var loot = col.GetComponentInParent<Loot>();
                 if (loot == null || !loot.gameObject.activeInHierarchy) continue;
+                if (loot.isSpawned && !loot.isController) continue;
                 if (loot.rigidbody != null && loot.rigidbody.isKinematic) continue;
                 bool forge = EconomyManager.BypassesSilo(loot.resourceType);
-                if (econ.IsSiloFull && !forge) continue;
+                if (_depot.AvailableSiloSpace(econ) <= .001 && !forge)
+                {
+                    relay.BlockedUntil = Time.time + 1f;
+                    continue;
+                }
 
                 bool isCopper = loot.resourceType == ResourceType.Copper;
                 // Where sweep ranges overlap, leave nearby copper for the quarry's shipment.
                 if (isCopper && relay != _quarryRelay && _quarryRelay != null &&
                     (loot.transform.position - _quarryRelay.Position).sqrMagnitude <= radius * radius) continue;
 
-                double accepted = econ.DepositToSilo(loot.resourceType, loot.stackAmount, allowSingleStackOverflow: true);
-                totalAmount += accepted;
-                if (isCopper) copper += accepted;
-                if (loot.resourceType == ResourceType.Gold) gold += accepted;
-                if (loot.resourceType == ResourceType.Crystal) crystal += accepted;
-                loot.DespawnLoot();
+                _depot.Launch(loot, loot.resourceType, loot.stackAmount, loot.transform.position,
+                    relay.Position, relay == _quarryRelay);
                 swept++;
-            }
-
-            if (copper > 0 && relay == _quarryRelay)
-                CopperExpedition.Instance?.NotifyQuarryDelivery(relay.Position, copper);
-            if (totalAmount > 0.0 && relay.PopupCooldown <= 0f)
-            {
-                relay.PopupCooldown = 0.95f;
-                FloatingTextManager.Spawn(
-                    relay.Position + Vector3.up * 3.0f,
-                    RelayDeliveryText(totalAmount, copper, gold, crystal),
-                    new Color(0.24f, 0.92f, 1.00f),
-                    0.82f,
-                    0.85f);
             }
         }
 
-        private static string RelayDeliveryText(double units, double copper, double gold, double crystal)
+        internal Vector3 StartCargoFlight(Vector3 position, bool quarry)
         {
-            string amount = new BigDouble(units).Format();
-            if (crystal == units && EconomyManager.RoutesToCapacitorPress(ResourceType.Crystal)) return $"+{amount} cristal → Presă";
-            if (gold == units && EconomyManager.RoutesToGoldMint(ResourceType.Gold)) return $"+{amount} aur → Topitorie";
-            if (copper == units && EconomyManager.RoutesToCopperForge(ResourceType.Copper)) return $"+{amount} cupru → Forjă";
-            return $"+{amount} unități → Bază";
+            foreach (var receiver in _relays)
+            {
+                if (receiver.Position != position || (quarry && receiver != _quarryRelay) || receiver.Intake == null) continue;
+                receiver.Intake.CaptureCargo();
+                return receiver.Intake.Mouth;
+            }
+            return position + Vector3.up * 2.35f;
+        }
+
+        internal void ShowArrival(Vector3 position, ResourceType type, double amount)
+        {
+            if (!(amount > 0)) return;
+            foreach (var relay in _relays)
+            {
+                if (relay.Position != position) continue;
+                relay.Intake?.FeedCargo();
+                relay.DeliveryUntil = Time.time + 1.5f;
+                if (relay.PopupCooldown > 0f) return;
+                relay.PopupCooldown = .8f;
+                string destination = EconomyManager.RoutesToCapacitorPress(type) ? "Presă" :
+                    EconomyManager.RoutesToGoldMint(type) ? "Topitorie" :
+                    EconomyManager.RoutesToCopperForge(type) ? "Forjă" :
+                    type == ResourceType.CoreMatter && CoreExpedition.Instance?.AcceptsMatter == true ? "Regulator" : "Siloz";
+                relay.LastDelivery = $"+{new BigDouble(amount).Format()} {ResourceCatalog.Get(type).ShortNameRO} → {destination}";
+                FloatingTextManager.Spawn(position + Vector3.up * 3f, relay.LastDelivery, WorkshopUI.Mint, .82f, .85f);
+                return;
+            }
         }
 
         private void DestroyRelayAt(int idx)
@@ -689,7 +692,8 @@ namespace ProgressiveSample
 
         public void ResetAllRelays()
         {
-            // The quarry installation is permanent; only purchased field slots reset at prestige.
+            // Industrial installations and their construction survive prestige.
+            if (_construction?.kind == RelayBuildKind.Field) ClearConstruction();
             for (int i = _relays.Count - 1; i >= 0; i--)
                 if (IsOrdinaryRelay(_relays[i])) DestroyRelayAt(i);
         }

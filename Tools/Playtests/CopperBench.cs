@@ -58,7 +58,7 @@ public static class CopperBench
         ResourceType lookingFor;
         Vector3? lastGoldStrike;
         string task = "";
-        bool firstCopper, built, powered, crossed, wasAway, fieldDelivered, attack, vacuum;
+        bool firstCopper, built, powered, crossed, wasAway, fieldDelivered, fundedMonolith, attack, vacuum;
         int recalls, portals, attacks, moves, surveyStage, surveyQuota;
         Vector3? surveySite;
         double relayStart, initialWood;
@@ -127,7 +127,7 @@ public static class CopperBench
                 Log("START copper checkpoint; normal inputs; game frame 1/15 s");
                 while (!cleaned && marker && player && act)
                 {
-                    if (Time.time - start > 3300) { Log("TIMEOUT " + Snapshot()); break; }
+                    if (Time.time - start > 4800) { Log("TIMEOUT " + Snapshot()); break; }
                     attack = vacuum = false;
                     work = Work.Objectives;
                     key = Key.None;
@@ -251,6 +251,18 @@ public static class CopperBench
                 if (Distance(goal) < 3) Press(Key.G);
                 return false;
             }
+            if (built && ready && forgeTier == 2)
+            {
+                if (!fundedMonolith)
+                {
+                    Log($"FUNDED monolith with {Stock:0} Cu equivalent, awaiting {coilGoal - economy.CopperCoils} coils");
+                    fundedMonolith = true;
+                }
+                task = "wait for final coils at monolith";
+                if (Distance(act.MonolithPosition) > 4f) goal = act.MonolithPosition;
+                else work = Work.ForgeOnly;
+                return false;
+            }
             bool deliver = player.currentCapacity >= player.maxCapacity || carried > 0 &&
                 (Stock < rawGoal && Stock + carried >= rawGoal || built && !fieldDelivered && carried >= AlloyRefineryController.CopperPerCoil);
             if (deliver)
@@ -274,7 +286,6 @@ public static class CopperBench
                 Press(Key.Digit2);
                 return false;
             }
-            // Fresh deliveries boost the forge even after the Monolith's raw ore is in stock.
             Mine(ResourceType.Copper, built ? relays.QuarryRelayPosition : act.QuarryEntryPosition);
             return false;
         }

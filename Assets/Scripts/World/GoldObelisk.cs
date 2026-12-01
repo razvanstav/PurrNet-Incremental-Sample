@@ -10,6 +10,9 @@ namespace ProgressiveSample
         private readonly GameObject _core;
         private readonly GameObject _crystalVein;
         private readonly Transform _crown;
+        private readonly Transform[,] _pulses = new Transform[GoldExpedition.ConductorCount, 3];
+        private readonly Vector3[] _cableEnds = new Vector3[GoldExpedition.ConductorCount];
+        private Transform _ram;
 
         public GoldObelisk(Transform owner, GoldExpedition expedition)
         {
@@ -44,6 +47,13 @@ namespace ProgressiveSample
                     Part(winding, "Banc de turnare", block, stone, new Vector3(1.7f, .22f, -1.05f), new Vector3(1.06f, .58f, .66f));
                     Part(winding, "Matriță de lingou", ring, brass, new Vector3(1.7f, .69f, -1.05f), new Vector3(.69f, .92f, .40f));
                     Part(winding, "Lingou turnat", block, live, new Vector3(1.7f, .72f, -1.05f), new Vector3(.44f, .18f, .23f));
+                    if (ForestArtStyle.Detailed)
+                    {
+                        for (int side = -1; side <= 1; side += 2)
+                            Part(winding, "Ghidajul presei", pylon, brass, new(1.7f + side * .62f, .50f, -1.05f), new(.21f,.58f,.21f));
+                        Part(winding, "Traversa presei", block, stone, new(1.7f, 1.77f, -1.05f), new(.84f, .19f, .48f));
+                        _ram = Part(winding, "Poanson de turnare", block, live, new(1.7f, 1.35f, -1.05f), new(.48f, .23f, .31f));
+                    }
                 }
                 AttachTarget(site.gameObject, i, 2.1f, expedition);
                 Vector3 end = i + 1 == _windings.Length ? expedition.ObeliskPosition : expedition.RelaySitePosition(i + 1);
@@ -59,6 +69,18 @@ namespace ProgressiveSample
                 Object.Destroy(collider);
                 line.GetComponent<MeshRenderer>().sharedMaterial = live;
                 _connections[i] = line;
+                if (ForestArtStyle.Detailed)
+                {
+                    _cableEnds[i] = offset;
+                    var pulseMaterial = MaterialPalette.Get(new(.98f, .88f, .54f), .38f, .48f, new(1.1f, .74f, .22f));
+                    for (int j = 0; j < _pulses.GetLength(1); j++)
+                    {
+                        var pulse = Part(site, "Curent spre obelisc", block, pulseMaterial, offset * ((j + .5f) / 3f),
+                            new(.23f, .15f, 1.28f));
+                        pulse.localRotation = line.transform.localRotation;
+                        _pulses[i, j] = pulse;
+                    }
+                }
             }
 
             var root = Root(owner, "Obeliscul Aurifer", expedition.ObeliskPosition);
@@ -138,6 +160,36 @@ namespace ProgressiveSample
             return part;
         }
 
+        public void Animate(Vector3 observer, int installed, bool broken)
+        {
+            if (!_ram) return;
+            bool still = WorkshopUI.ReducedMotion;
+            if ((_ram.position - observer).sqrMagnitude < 6400f)
+            {
+                var economy = EconomyManager.Instance;
+                float phase = !still && economy && economy.GoldOre >= EconomyManager.GoldPerIngot
+                    ? (float)(economy.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds) : 0f;
+                float stroke = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.46f, .76f, phase))
+                    * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.82f, 1f, phase)));
+                _ram.localPosition = new(1.7f, 1.35f - .43f * stroke, -1.05f);
+            }
+            if (broken) return;
+            if (installed == _windings.Length && (_crown.position - observer).sqrMagnitude < 10000f)
+                _crown.localRotation = Quaternion.Euler(0, still ? 0f : Time.time * 17f, 0);
+            for (int i = 0; i < installed; i++)
+            {
+                var origin = _connections[i].transform.parent.position;
+                Vector3 cable = _cableEnds[i];
+                Vector3 nearest = origin + Mathf.Clamp01(Vector3.Dot(observer - origin, cable) / cable.sqrMagnitude) * cable;
+                if ((nearest - observer).sqrMagnitude > 6400f) continue;
+                for (int j = 0; j < _pulses.GetLength(1); j++)
+                {
+                    float progress = Mathf.Repeat((j + .5f) / 3f + (still ? 0f : Time.time * 5.2f / cable.magnitude), 1f);
+                    _pulses[i, j].localPosition = cable * progress + Vector3.up * .32f;
+                }
+            }
+        }
+
         public void Refresh(int installed, bool broken, float remaining)
         {
             for (int i = 0; i < _windings.Length; i++)
@@ -145,6 +197,8 @@ namespace ProgressiveSample
                 bool online = i < installed;
                 _windings[i].SetActive(online);
                 _connections[i].SetActive(online);
+                for (int j = 0; j < _pulses.GetLength(1); j++)
+                    if (_pulses[i, j]) _pulses[i, j].gameObject.SetActive(online && !broken);
                 _shields[i].SetActive(!online);
             }
             _core.SetActive(!broken);

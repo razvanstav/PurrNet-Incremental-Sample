@@ -15,6 +15,24 @@ namespace ProgressiveSample
         private float _popupCooldown;
 
         public int ActiveDroneCount => _drones.Count;
+        private readonly double[] _delivered = new double[ResourceCatalog.ResourceCount];
+        internal double DeliveredThisSession(ResourceType resource) => _delivered[(int)resource];
+        internal void RecordDelivery(ResourceType resource, double accepted) => _delivered[(int)resource] += accepted;
+
+        internal void ReadActivity(ResourceType resource, out int working, out int waitingForTimber, out int waitingForSilo, out double cargo)
+        {
+            working = waitingForTimber = waitingForSilo = 0;
+            cargo = 0;
+            foreach (var drone in _drones)
+            {
+                if (!drone || !drone.isActiveAndEnabled || drone.WorkResource != resource) continue;
+                cargo += drone.CarriedUnits;
+                if (drone.WaitingForSilo) waitingForSilo++;
+                else if (drone.WaitingForTimber) waitingForTimber++;
+                else working++;
+            }
+        }
+
         public static int ForestryDroneCount
         {
             get

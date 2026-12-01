@@ -118,11 +118,7 @@ namespace ProgressiveSample
             if (_follow == null)
                 return;
 
-            bool menuOpen = CoreVictoryUI.BlocksGameInput || (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) ||
-                            (SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) ||
-                            (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen);
-
-            if (!menuOpen)
+            if (!WorkshopUI.MenuOpen)
             {
                 var mouse = Mouse.current;
                 if (mouse != null)

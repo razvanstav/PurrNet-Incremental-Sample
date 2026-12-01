@@ -4,27 +4,21 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using static ProgressiveSample.WorkshopMenuWindow;
 
 namespace ProgressiveSample
 {
-    /// <summary>
-    /// Counter-Strike 2 inspired Video, Camera & Gameplay Settings Modal ([O]):
-    /// Unified 1220x650 dark-slate window with instant 3-tab switching ([TAB] Magazin / [R] Laborator / [O] Setări).
-    /// Lets players switch 4K/2K/1080p/Native, Fullscreen/Borderless/Windowed, VSync, FPS Cap, MSAA,
-    /// Camera Default Zoom, Master Audio Volume, Radar visibility, and Auto-Magnet directly in-game.
-    /// </summary>
     public class SettingsModalUI : MonoBehaviour
     {
         public static SettingsModalUI Instance { get; private set; }
 
         private GameObject _modalRoot;
-        private TMP_FontAsset _font;
         private TMP_Text _telemetryText;
         private float _fpsTimer;
         private int _fpsFrames;
         private float _currentFps = 60f;
 
-        private readonly List<(Button Btn, Image Bg, System.Func<bool> IsActive)> _toggleButtons = new();
+        private readonly List<(Button Btn, Image Bg, TMP_Text Label, System.Func<bool> IsActive, bool RequiresVsyncOff)> _toggleButtons = new();
 
         private int _selectedResPreset; // 0 = Native, 1 = 4K, 2 = 2K, 3 = 1080p
         private int _fullscreenModeIdx; // 0 = Borderless, 1 = Exclusive, 2 = Windowed
@@ -108,6 +102,7 @@ namespace ProgressiveSample
 
             _modalRoot.SetActive(true);
             _modalRoot.transform.SetAsLastSibling();
+            if (MissionMapUI.IsOpen) MissionMapUI.Instance.Hide();
 
             if (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen)
                 shop.Hide();
@@ -127,9 +122,7 @@ namespace ProgressiveSample
             if (_modalRoot == null) return;
             _modalRoot.SetActive(false);
 
-            bool otherOpen = (InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen) ||
-                             (ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen);
-            if (!otherOpen && InputManager.Instance != null)
+            if (!WorkshopUI.MenuOpen && InputManager.Instance != null)
                 InputManager.Instance.EnableGameControls();
         }
 
@@ -144,6 +137,8 @@ namespace ProgressiveSample
             _masterVolume = PlayerPrefs.GetFloat("Setting_MasterVol", 1.0f);
             PlayerSuck.AutoMagnetEnabled = PlayerPrefs.GetInt("Setting_AutoMagnet", 1) != 0;
 
+            if (PlayerPrefs.HasKey("Setting_ResPreset") || PlayerPrefs.HasKey("Setting_ScreenMode"))
+                ApplyDisplayResolution();
             ApplyQualityAndAudio();
         }
 
@@ -218,151 +213,90 @@ namespace ProgressiveSample
                 targetCanvas = FindFirstObjectByType<Canvas>();
             if (targetCanvas == null) return;
 
-            var anyTmp = targetCanvas.GetComponentInChildren<TMP_Text>(true);
-            if (anyTmp != null) _font = anyTmp.font;
-
             _modalRoot = new GameObject("CS_TacticalSettingsModal", typeof(RectTransform), typeof(Image));
             _modalRoot.transform.SetParent(targetCanvas.transform, false);
             Stretch(_modalRoot.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
-            _modalRoot.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.08f, 0.78f);
-
-            var win = CreateBox(_modalRoot.transform, "Window",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(1220f, 650f),
-                new Color(0.065f, 0.082f, 0.115f, 0.97f));
-
-            var accentTop = CreateBox(win.transform, "TopAccent",
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                Vector2.zero, new Vector2(0f, 3f),
-                new Color(0.32f, 0.88f, 0.66f, 1f));
-            accentTop.GetComponent<Image>().raycastTarget = false;
-
-            // Unified 3-Tab Header (56px)
-            var header = CreateBox(win.transform, "Header",
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -3f), new Vector2(0f, 56f),
-                new Color(0.085f, 0.108f, 0.150f, 1f));
-
-            // Tab 1: MAGAZIN [TAB]
-            var tabShopBtn = CreateButton(header.transform, "TabShopBtn", "MAGAZIN  [TAB]",
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(16f, 0f), new Vector2(158f, 44f),
-                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text t1);
-            t1.color = new Color(0.68f, 0.78f, 0.90f);
-            t1.fontSize = 14f;
-            tabShopBtn.onClick.AddListener(() =>
-            {
-                if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
-                    shop.Show();
-            });
-
-            // Tab 2: LABORATOR [R]
-            var tabLabBtn = CreateButton(header.transform, "TabLabBtn", "LABORATOR  [R]",
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                new Vector2(180f, 0f), new Vector2(162f, 44f),
-                new Color(0.10f, 0.13f, 0.19f, 0.9f), out TMP_Text t2);
-            t2.color = new Color(0.68f, 0.78f, 0.90f);
-            t2.fontSize = 14f;
-            tabLabBtn.onClick.AddListener(() =>
-            {
-                if (ResearchAndPrestigeUI.Instance != null)
-                    ResearchAndPrestigeUI.Instance.Show();
-            });
-
-            // Tab 3: SETĂRI [O] (Active)
-            var tabSet = CreateBox(header.transform, "TabSettings",
-                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
-                new Vector2(348f, 0f), new Vector2(140f, 0f),
-                new Color(0.14f, 0.17f, 0.23f, 1f));
-            var tabSetTxt = CreateText(tabSet.transform, "Label", "SETĂRI  [O]", 14.5f, TextAlignmentOptions.Center);
-            tabSetTxt.color = new Color(0.36f, 0.92f, 0.68f);
-            Stretch(tabSetTxt.rectTransform, 0f, 0f, 0f, 0f);
-            var tabBar = CreateBox(tabSet.transform, "ActiveBar",
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                Vector2.zero, new Vector2(0f, 3f),
-                new Color(0.32f, 0.88f, 0.66f, 1f));
-            tabBar.GetComponent<Image>().raycastTarget = false;
+            _modalRoot.GetComponent<Image>().color = new Color(.055f, .075f, .065f, .72f);
+            var win = CreateWindow(_modalRoot.transform, Page.Settings, Hide, out var header);
 
             // Live Display Telemetry in Header
             _telemetryText = CreateText(header.transform, "Telemetry", "", 13.5f, TextAlignmentOptions.Right);
             _telemetryText.fontStyle = FontStyles.Normal;
-            _telemetryText.color = new Color(0.76f, 0.86f, 0.96f);
-            SetRect(_telemetryText.rectTransform, new Vector2(0.42f, 0f), new Vector2(0.93f, 1f), Vector2.zero, new Vector2(-12f, 0f));
-
-            var closeBtn = CreateButton(header.transform, "CloseBtn", "X",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-                new Vector2(-14f, 0f), new Vector2(38f, 38f),
-                new Color(0.68f, 0.20f, 0.22f, 1f), out _);
-            closeBtn.onClick.AddListener(Hide);
+            _telemetryText.color = WorkshopUI.Muted;
+            SetRect(_telemetryText.rectTransform, new Vector2(0.47f, 0f), new Vector2(0.93f, 1f), Vector2.zero, new Vector2(-12f, 0f));
 
             // LEFT COLUMN: VIDEO & REZOLUȚIE 4K
             var leftCol = CreateBox(win.transform, "VideoColumn",
                 Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
-                Vector2.zero, Vector2.zero, new Color(0.088f, 0.110f, 0.152f, 0.94f));
+                Vector2.zero, Vector2.zero, WorkshopUI.Panel);
             SetRect(leftCol.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.50f, 1f), new Vector2(16f, 44f), new Vector2(-8f, -72f));
-            AddTopStrip(leftCol.transform, new Color(0.22f, 0.74f, 0.97f, 1f));
+            WorkshopUI.Round(leftCol.GetComponent<Image>());
+            AddTopStrip(leftCol.transform, WorkshopUI.Honey);
 
-            var vTitle = CreateText(leftCol.transform, "Title", "VIDEO & CALITATE 4K", 14.5f, TextAlignmentOptions.Left);
-            vTitle.color = new Color(0.32f, 0.85f, 1.00f);
+            var vTitle = CreateText(leftCol.transform, "Title", "Afișare", 21f, TextAlignmentOptions.Left);
+            vTitle.fontStyle = FontStyles.Bold;
+            vTitle.color = WorkshopUI.Honey;
             SetRect(vTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -38f), new Vector2(-16f, -8f));
 
-            BuildOptionRow(leftCol.transform, -52f, "REZOLUȚIE ECRAN", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(leftCol.transform, -52f, "Rezoluție", new (string, System.Action, System.Func<bool>)[]
             {
-                ("NATIVĂ", () => { _selectedResPreset = 0; ApplyDisplayResolution(); }, () => _selectedResPreset == 0),
+                ("Nativă", () => { _selectedResPreset = 0; ApplyDisplayResolution(); }, () => _selectedResPreset == 0),
                 ("4K UHD", () => { _selectedResPreset = 1; ApplyDisplayResolution(); }, () => _selectedResPreset == 1),
                 ("2K QHD", () => { _selectedResPreset = 2; ApplyDisplayResolution(); }, () => _selectedResPreset == 2),
                 ("1080p",  () => { _selectedResPreset = 3; ApplyDisplayResolution(); }, () => _selectedResPreset == 3)
             });
 
-            BuildOptionRow(leftCol.transform, -142f, "MOD AFIȘARE", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(leftCol.transform, -142f, "Mod de afișare", new (string, System.Action, System.Func<bool>)[]
             {
-                ("BORDERLESS", () => { _fullscreenModeIdx = 0; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 0),
-                ("FULLSCREEN", () => { _fullscreenModeIdx = 1; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 1),
-                ("FEREASTRĂ",  () => { _fullscreenModeIdx = 2; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 2)
+                ("Fără margini", () => { _fullscreenModeIdx = 0; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 0),
+                ("Ecran complet", () => { _fullscreenModeIdx = 1; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 1),
+                ("Fereastră",  () => { _fullscreenModeIdx = 2; ApplyDisplayResolution(); }, () => _fullscreenModeIdx == 2)
             });
 
-            BuildOptionRow(leftCol.transform, -232f, "ANTI-ALIASING (MSAA)", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(leftCol.transform, -232f, "Netezirea marginilor", new (string, System.Action, System.Func<bool>)[]
             {
-                ("OFF", () => { _msaaLevel = 0; ApplyQualityAndAudio(); }, () => _msaaLevel == 0),
+                ("Oprit", () => { _msaaLevel = 0; ApplyQualityAndAudio(); }, () => _msaaLevel == 0),
                 ("2x",  () => { _msaaLevel = 2; ApplyQualityAndAudio(); }, () => _msaaLevel == 2),
                 ("4x",  () => { _msaaLevel = 4; ApplyQualityAndAudio(); }, () => _msaaLevel == 4),
                 ("8x",  () => { _msaaLevel = 8; ApplyQualityAndAudio(); }, () => _msaaLevel == 8)
             });
 
-            BuildOptionRow(leftCol.transform, -322f, "VSYNC", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(leftCol.transform, -322f, "Sincronizare verticală", new (string, System.Action, System.Func<bool>)[]
             {
-                ("ACTIVAT",    () => { _vsyncEnabled = true;  ApplyQualityAndAudio(); }, () => _vsyncEnabled),
-                ("DEZACTIVAT", () => { _vsyncEnabled = false; ApplyQualityAndAudio(); }, () => !_vsyncEnabled)
+                ("Pornit",    () => { _vsyncEnabled = true;  ApplyQualityAndAudio(); }, () => _vsyncEnabled),
+                ("Oprit", () => { _vsyncEnabled = false; ApplyQualityAndAudio(); }, () => !_vsyncEnabled)
             });
 
-            BuildOptionRow(leftCol.transform, -412f, "LIMITĂ FPS (CÂND VSYNC = OFF)", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(leftCol.transform, -412f, "Limită FPS · cu sincronizarea oprită", new (string, System.Action, System.Func<bool>)[]
             {
                 ("60",  () => { _fpsCap = 60;  ApplyQualityAndAudio(); }, () => _fpsCap == 60),
                 ("120", () => { _fpsCap = 120; ApplyQualityAndAudio(); }, () => _fpsCap == 120),
                 ("144", () => { _fpsCap = 144; ApplyQualityAndAudio(); }, () => _fpsCap == 144),
-                ("MAX", () => { _fpsCap = 0;   ApplyQualityAndAudio(); }, () => _fpsCap == 0)
-            });
+                ("Fără limită", () => { _fpsCap = 0;   ApplyQualityAndAudio(); }, () => _fpsCap == 0)
+            }, requiresVsyncOff: true);
 
             // RIGHT COLUMN: CAMERĂ, AUDIO & GAMEPLAY
             var rightCol = CreateBox(win.transform, "GameplayColumn",
                 Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
-                Vector2.zero, Vector2.zero, new Color(0.088f, 0.110f, 0.152f, 0.94f));
+                Vector2.zero, Vector2.zero, WorkshopUI.Panel);
             SetRect(rightCol.GetComponent<RectTransform>(), new Vector2(0.50f, 0f), new Vector2(1f, 1f), new Vector2(8f, 44f), new Vector2(-16f, -72f));
-            AddTopStrip(rightCol.transform, new Color(0.32f, 0.88f, 0.66f, 1f));
+            WorkshopUI.Round(rightCol.GetComponent<Image>());
+            AddTopStrip(rightCol.transform, WorkshopUI.Mint);
 
-            var gTitle = CreateText(rightCol.transform, "Title", "CAMERĂ, AUDIO & ASISTENȚĂ", 14.5f, TextAlignmentOptions.Left);
-            gTitle.color = new Color(0.36f, 0.92f, 0.68f);
+            var gTitle = CreateText(rightCol.transform, "Title", "În joc", 21f, TextAlignmentOptions.Left);
+            gTitle.fontStyle = FontStyles.Bold;
+            gTitle.color = WorkshopUI.Mint;
             SetRect(gTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -38f), new Vector2(-16f, -8f));
 
-            BuildOptionRow(rightCol.transform, -52f, "ZOOM IMPLICIT CAMERĂ (SAU SCROLL)", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(rightCol.transform, -52f, "Distanța camerei", new (string, System.Action, System.Func<bool>)[]
             {
-                ("APROAPE",   () => ApplyDefaultZoom(0.75f), () => Mathf.Abs(_defaultZoom - 0.75f) < 0.05f),
-                ("NORMAL",    () => ApplyDefaultZoom(1.00f), () => Mathf.Abs(_defaultZoom - 1.00f) < 0.05f),
-                ("LARG",      () => ApplyDefaultZoom(1.40f), () => Mathf.Abs(_defaultZoom - 1.40f) < 0.05f),
-                ("PANORAMIC", () => ApplyDefaultZoom(1.90f), () => Mathf.Abs(_defaultZoom - 1.90f) < 0.05f)
+                ("Aproape",   () => ApplyDefaultZoom(0.75f), () => Mathf.Abs(_defaultZoom - 0.75f) < 0.05f),
+                ("Normal",    () => ApplyDefaultZoom(1.00f), () => Mathf.Abs(_defaultZoom - 1.00f) < 0.05f),
+                ("Larg",      () => ApplyDefaultZoom(1.40f), () => Mathf.Abs(_defaultZoom - 1.40f) < 0.05f),
+                ("Panoramic", () => ApplyDefaultZoom(1.90f), () => Mathf.Abs(_defaultZoom - 1.90f) < 0.05f)
             });
 
-            BuildOptionRow(rightCol.transform, -142f, "VOLUM AUDIO MASTER", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(rightCol.transform, -130f, "Volum", new (string, System.Action, System.Func<bool>)[]
             {
                 ("0%",   () => { _masterVolume = 0f;    ApplyQualityAndAudio(); }, () => _masterVolume <= 0.01f),
                 ("25%",  () => { _masterVolume = 0.25f; ApplyQualityAndAudio(); }, () => Mathf.Abs(_masterVolume - 0.25f) < 0.05f),
@@ -371,40 +305,46 @@ namespace ProgressiveSample
                 ("100%", () => { _masterVolume = 1.00f; ApplyQualityAndAudio(); }, () => _masterVolume >= 0.95f)
             });
 
-            BuildOptionRow(rightCol.transform, -232f, "RADAR TACTIC MINIMAP [M]", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(rightCol.transform, -208f, "Radar", new (string, System.Action, System.Func<bool>)[]
             {
-                ("VIZIBIL", () => { TacticalRadarUI.Instance?.SetRadarVisible(true);  RefreshButtonStates(); }, () => TacticalRadarUI.Instance == null || TacticalRadarUI.Instance.IsRadarVisible),
-                ("ASCUNS",  () => { TacticalRadarUI.Instance?.SetRadarVisible(false); RefreshButtonStates(); }, () => TacticalRadarUI.Instance != null && !TacticalRadarUI.Instance.IsRadarVisible)
+                ("Vizibil", () => { TacticalRadarUI.Instance?.SetRadarVisible(true);  RefreshButtonStates(); }, () => TacticalRadarUI.Instance == null || TacticalRadarUI.Instance.IsRadarVisible),
+                ("Ascuns",  () => { TacticalRadarUI.Instance?.SetRadarVisible(false); RefreshButtonStates(); }, () => TacticalRadarUI.Instance != null && !TacticalRadarUI.Instance.IsRadarVisible)
             });
 
-            BuildOptionRow(rightCol.transform, -322f, "AUTO-MAGNET LOOT LA MERS", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(rightCol.transform, -286f, "Colectare automată în mers", new (string, System.Action, System.Func<bool>)[]
             {
-                ("ACTIVAT",    () => { PlayerSuck.AutoMagnetEnabled = true;  PlayerPrefs.SetInt("Setting_AutoMagnet", 1); PlayerPrefs.Save(); RefreshButtonStates(); }, () => PlayerSuck.AutoMagnetEnabled),
-                ("DEZACTIVAT", () => { PlayerSuck.AutoMagnetEnabled = false; PlayerPrefs.SetInt("Setting_AutoMagnet", 0); PlayerPrefs.Save(); RefreshButtonStates(); }, () => !PlayerSuck.AutoMagnetEnabled)
+                ("Pornit",    () => { PlayerSuck.AutoMagnetEnabled = true;  PlayerPrefs.SetInt("Setting_AutoMagnet", 1); PlayerPrefs.Save(); RefreshButtonStates(); }, () => PlayerSuck.AutoMagnetEnabled),
+                ("Oprit", () => { PlayerSuck.AutoMagnetEnabled = false; PlayerPrefs.SetInt("Setting_AutoMagnet", 0); PlayerPrefs.Save(); RefreshButtonStates(); }, () => !PlayerSuck.AutoMagnetEnabled)
             });
 
-            BuildOptionRow(rightCol.transform, -412f, "ASPECT PLANETĂ · LA URMĂTOAREA PORNIRE", new (string, System.Action, System.Func<bool>)[]
+            BuildOptionRow(rightCol.transform, -364f, "Animații în joc", new (string, System.Action, System.Func<bool>)[]
             {
-                ("CLASIC", () => { ForestArtStyle.ChooseForNextSession(false); RefreshButtonStates(); }, () => !ForestArtStyle.Preferred),
-                ("DETALIAT", () => { ForestArtStyle.ChooseForNextSession(true); RefreshButtonStates(); }, () => ForestArtStyle.Preferred)
+                ("Complete", () => { WorkshopUI.SetReducedMotion(false); RefreshButtonStates(); }, () => !WorkshopUI.ReducedMotion),
+                ("Reduse", () => { WorkshopUI.SetReducedMotion(true); RefreshButtonStates(); }, () => WorkshopUI.ReducedMotion)
+            });
+
+            BuildOptionRow(rightCol.transform, -442f, "Aspectul planetei · de la repornire", new (string, System.Action, System.Func<bool>)[]
+            {
+                ("Clasic", () => { ForestArtStyle.ChooseForNextSession(false); RefreshButtonStates(); }, () => !ForestArtStyle.Preferred),
+                ("Detaliat", () => { ForestArtStyle.ChooseForNextSession(true); RefreshButtonStates(); }, () => ForestArtStyle.Preferred)
             });
 
             // Footer strip (34px)
             var footer = CreateBox(win.transform, "Footer",
                 new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
                 Vector2.zero, new Vector2(0f, 34f),
-                new Color(0.05f, 0.065f, 0.095f, 1f));
+                WorkshopUI.Ink);
             var footerTxt = CreateText(footer.transform, "Hint",
-                "Setările se salvează automat   •   [TAB] Magazin   •   [R] Laborator   •   [O / ESC] Închide",
+                "Setările se salvează automat.",
                 12.5f, TextAlignmentOptions.Center);
             footerTxt.fontStyle = FontStyles.Normal;
-            footerTxt.color = new Color(0.66f, 0.75f, 0.86f);
+            footerTxt.color = WorkshopUI.Muted;
             Stretch(footerTxt.rectTransform, 12f, 0f, -12f, 0f);
 
             _modalRoot.SetActive(false);
         }
 
-        private void BuildOptionRow(Transform parent, float yPos, string label, (string Text, System.Action OnClick, System.Func<bool> IsActive)[] options)
+        private void BuildOptionRow(Transform parent, float yPos, string label, (string Text, System.Action OnClick, System.Func<bool> IsActive)[] options, bool requiresVsyncOff = false)
         {
             var row = new GameObject($"Row_{label}", typeof(RectTransform));
             row.transform.SetParent(parent, false);
@@ -415,8 +355,8 @@ namespace ProgressiveSample
             rt.anchoredPosition = new Vector2(0f, yPos);
             rt.sizeDelta = new Vector2(-32f, 76f);
 
-            var lbl = CreateText(row.transform, "Lbl", label, 12.5f, TextAlignmentOptions.Left);
-            lbl.color = new Color(0.68f, 0.78f, 0.90f);
+            var lbl = CreateText(row.transform, "Lbl", label, 17f, TextAlignmentOptions.Left);
+            lbl.color = WorkshopUI.Cream;
             SetRect(lbl.rectTransform, new Vector2(0f, 0.62f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
 
             int count = options.Length;
@@ -428,21 +368,22 @@ namespace ProgressiveSample
                 var opt = options[i];
                 var btnGo = CreateBox(row.transform, $"Opt_{opt.Text}",
                     new Vector2(i * frac, 0f), new Vector2((i + 1) * frac, 0.56f), new Vector2(0.5f, 0.5f),
-                    Vector2.zero, Vector2.zero, new Color(0.14f, 0.18f, 0.25f, 1f));
+                    Vector2.zero, Vector2.zero, WorkshopUI.Raised);
                 SetRect(btnGo.GetComponent<RectTransform>(),
                     new Vector2(i * frac, 0f),
                     new Vector2((i + 1) * frac, 0.56f),
                     new Vector2(i == 0 ? 0f : gap * 0.5f, 0f),
                     new Vector2(i == count - 1 ? 0f : -gap * 0.5f, 0f));
 
+                WorkshopUI.Round(btnGo.GetComponent<Image>());
                 var btn = btnGo.AddComponent<Button>();
                 System.Action captured = opt.OnClick;
                 btn.onClick.AddListener(() => captured?.Invoke());
 
-                var txt = CreateText(btnGo.transform, "Txt", opt.Text, 13f, TextAlignmentOptions.Center);
+                var txt = CreateText(btnGo.transform, "Txt", opt.Text, 16f, TextAlignmentOptions.Center);
                 Stretch(txt.rectTransform, 4f, 0f, -4f, 0f);
 
-                _toggleButtons.Add((btn, btnGo.GetComponent<Image>(), opt.IsActive));
+                _toggleButtons.Add((btn, btnGo.GetComponent<Image>(), txt, opt.IsActive, requiresVsyncOff));
             }
         }
 
@@ -452,23 +393,18 @@ namespace ProgressiveSample
             {
                 var item = _toggleButtons[i];
                 bool active = item.IsActive != null && item.IsActive();
-                item.Bg.color = active
-                    ? new Color(0.12f, 0.52f, 0.42f, 1f)
-                    : new Color(0.13f, 0.16f, 0.23f, 0.95f);
+                bool available = !item.RequiresVsyncOff || !_vsyncEnabled;
+                item.Btn.interactable = available;
+                item.Bg.color = active && available ? WorkshopUI.Honey : WorkshopUI.Raised;
+                item.Label.color = active && available ? WorkshopUI.Ink : available ? WorkshopUI.Cream : WorkshopUI.Muted;
+                item.Label.fontStyle = active && available ? FontStyles.Bold : FontStyles.Normal;
             }
         }
 
         private void RefreshTelemetry()
         {
             if (_telemetryText == null) return;
-            string modeTag = Screen.fullScreenMode switch
-            {
-                FullScreenMode.ExclusiveFullScreen => "Fullscreen",
-                FullScreenMode.Windowed => "Windowed",
-                _ => "Borderless"
-            };
-            _telemetryText.text =
-                $"ACTIV: <color=#56F08A><b>{Screen.width}×{Screen.height}</b></color> ({modeTag})  •  <color=#FBBF24>{Mathf.RoundToInt(_currentFps)} FPS</color>  •  MSAA {(QualitySettings.antiAliasing > 0 ? QualitySettings.antiAliasing + "x" : "OFF")}";
+            _telemetryText.text = $"{Screen.width} × {Screen.height}    ·    {Mathf.RoundToInt(_currentFps)} FPS";
         }
 
         private static void AddTopStrip(Transform parent, Color c)
@@ -486,58 +422,5 @@ namespace ProgressiveSample
             img.raycastTarget = false;
         }
 
-        private GameObject CreateBox(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color bg)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.pivot = pivot;
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            go.GetComponent<Image>().color = bg;
-            return go;
-        }
-
-        private Button CreateButton(Transform parent, string name, string label, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color bg, out TMP_Text labelTxt)
-        {
-            var go = CreateBox(parent, name, aMin, aMax, pivot, pos, size, bg);
-            var btn = go.AddComponent<Button>();
-            labelTxt = CreateText(go.transform, "Label", label, 14f, TextAlignmentOptions.Center);
-            Stretch(labelTxt.rectTransform, 6f, 2f, -6f, -2f);
-            return btn;
-        }
-
-        private TMP_Text CreateText(Transform parent, string name, string content, float fontSize, TextAlignmentOptions align)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            var tmp = go.GetComponent<TextMeshProUGUI>();
-            if (_font != null) tmp.font = _font;
-            tmp.text = content;
-            tmp.fontSize = fontSize;
-            tmp.fontStyle = FontStyles.Bold;
-            tmp.alignment = align;
-            tmp.color = Color.white;
-            tmp.raycastTarget = false;
-            return tmp;
-        }
-
-        private static void Stretch(RectTransform rt, float left, float bottom, float right, float top)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(left, bottom);
-            rt.offsetMax = new Vector2(right, top);
-        }
-
-        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 offsetMin, Vector2 offsetMax)
-        {
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.offsetMin = offsetMin;
-            rt.offsetMax = offsetMax;
-        }
     }
 }

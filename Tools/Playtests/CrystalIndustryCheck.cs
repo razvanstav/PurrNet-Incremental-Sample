@@ -69,9 +69,18 @@ public static class CrystalIndustryCheck
             Advance(.5);
             Check("one full charge costs five crystal", econ.PhotonicCapacitors == 1 && econ.CrystalOre == 0);
             Check("cannot deploy at home", !relays.TryDeployCrystalRelay(Vector3.zero) && econ.PhotonicCapacitors == 1);
-            Check("first charge commissions drill", relays.TryDeployCrystalRelay(entry) && econ.GoldDrillBuilt && econ.PhotonicCapacitors == 0);
+            var build = typeof(FieldRelayManager).GetMethod("AdvanceConstruction", hidden);
+            Check("first charge is committed while the drill is still off", relays.TryDeployCrystalRelay(entry) &&
+                !econ.GoldDrillBuilt && econ.PhotonicCapacitors == 0 && !relays.TryDeployCrystalRelay(entry));
+            build.Invoke(relays, new object[] { FieldRelayManager.BuildSeconds });
+            Check("completed relay commissions the drill", econ.GoldDrillBuilt && !relays.IsBuilding);
             Vector3 moved = entry + Vector3.forward * 24;
-            Check("redeployment is free", relays.TryDeployCrystalRelay(moved) && Vector3.Distance(moved, relays.CrystalRelayPosition) < 1);
+            Check("redeployment keeps the old station active", relays.TryDeployCrystalRelay(moved) && relays.CrystalRelayPosition == entry);
+            build.Invoke(relays, new object[] { 1f });
+            Load(JsonUtility.ToJson(Snapshot()));
+            build.Invoke(relays, new object[] { FieldRelayManager.RelocationSeconds - 1f });
+            Check("saved relocation finishes in the remaining time without another bill", !relays.IsBuilding &&
+                Vector3.Distance(moved, relays.CrystalRelayPosition) < 1 && econ.PhotonicCapacitors == 0);
             int startingGold = econ.GoldIngots;
             Advance(7.5);
             Load(JsonUtility.ToJson(Snapshot()));
@@ -80,6 +89,10 @@ public static class CrystalIndustryCheck
                 econ.GoldDrillLifetimeIngots == 1 && Vector3.Distance(moved, relays.CrystalRelayPosition) < 1);
             Check("two-resource bill cannot partially charge", !econ.TrySpendCrystalMaterials(1, 1) && econ.GoldIngots == startingGold + 1);
             var state = chapter.CaptureState();
+            Check("first tower quotes the current capacitor and ingot bill",
+                chapter.NextCapacitorCost == 135 && chapter.NextIngotCost == 42 &&
+                ExpeditionJournal.TryGetCurrent(out var firstBill) && firstBill.Progress.Contains("/135 condensatoare") &&
+                firstBill.Progress.Contains("/42 lingouri"));
             state.installedTowers = 1;
             chapter.RestoreState(state);
             Advance(24);
@@ -94,6 +107,8 @@ public static class CrystalIndustryCheck
             Load(JsonUtility.ToJson(partial));
             Check("offline drill, excavator, laser and press work simultaneously", econ.GoldIngots == goldBefore + 15 &&
                 econ.CopperCoils == coilsBefore + 15 && econ.PhotonicCapacitors == 6 && econ.CrystalOre == 1);
+            Check("restored tower retains its construction and exposes the second bill",
+                chapter.InstalledTowers == 1 && chapter.NextCapacitorCost == 410 && chapter.NextIngotCost == 115);
             save.LoadIfAvailable(upgrades);
             Check("offline payout granted once", econ.GoldIngots == goldBefore + 15 && econ.PhotonicCapacitors == 6);
             econ.ResetRunForPrestige();
@@ -104,6 +119,10 @@ public static class CrystalIndustryCheck
             int beforeLens = econ.PhotonicCapacitors;
             Advance(1.5);
             chapter.RestoreState(new CrystalExpeditionState { installedTowers = 2 });
+            Check("focused press exposes the final tower's two-part bill",
+                chapter.NextCapacitorCost == 1350 && chapter.NextIngotCost == 225 &&
+                ExpeditionJournal.TryGetCurrent(out var lastBill) && lastBill.Progress.Contains("/1350 condensatoare") &&
+                lastBill.Progress.Contains("/225 lingouri"));
             Advance(.85);
             Check("second tower preserves fractional progress while focusing press", econ.PhotonicCapacitors == beforeLens);
             Advance(.06);

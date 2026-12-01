@@ -88,15 +88,25 @@ public static class GoldIndustryCheck
                 forest.LoggingLoads == ForestExpedition.LoggingLoadsRequired && PlayerUpgrades.DroneCount == 1 &&
                 DroneFleetManager.ForestryDroneCount == 1);
             Advance(2.5);
-            Check("construction waits for the first actual ingot", !econ.TryBuildCopperExtractor() && econ.GoldOre == 6);
+            var relays = FieldRelayManager.Instance;
+            var goldSite = GoldExpedition.Instance.GoldEntryPosition + Vector3.forward * 16;
+            Check("construction waits for the first actual ingot", !relays.TryDeployGoldRelay(goldSite) && econ.GoldOre == 6);
             save.SaveGame();
             var data = Read();
             data.lastSaveUnixSeconds = 0;
             Write(data);
             Advance(.5);
             Check("mint resumes its fractional cycle", econ.GoldIngots == 1 && econ.GoldOre == 0);
-            Check("first ingot buys one extractor", econ.TryBuildCopperExtractor() && !econ.TryBuildCopperExtractor() &&
-                econ.CopperExtractorBuilt && econ.GoldIngots == 0);
+            Check("gold relay reserves the first ingot once", relays.TryDeployGoldRelay(goldSite) && !relays.TryDeployGoldRelay(goldSite) &&
+                !econ.CopperExtractorBuilt && econ.GoldIngots == 0);
+            var build = typeof(FieldRelayManager).GetMethod("AdvanceConstruction", hidden);
+            build.Invoke(relays, new object[] { FieldRelayManager.BuildSeconds });
+            Check("finishing gold relay also commissions the extractor", econ.CopperExtractorBuilt && relays.GoldRelayPosition == goldSite);
+            var chapter = GoldExpedition.Instance;
+            Check("first conductor quotes its current material bill to the player",
+                chapter.NextIngotCost == 270 && chapter.NextCoilCost == 75 &&
+                ExpeditionJournal.TryGetCurrent(out var firstBill) && firstBill.Progress.Contains("/270 lingouri") &&
+                firstBill.Progress.Contains("/75 bobine"));
 
             Advance(7.5);
             save.SaveGame();
@@ -142,6 +152,10 @@ public static class GoldIndustryCheck
             Write(data);
             Check("first conductor powers two presses after reload and while offline",
                 econ.GoldMintPresses == 2 && econ.GoldIngots == 24 && econ.GoldOre == 474);
+            Check("restored first conductor stays installed and only the second bill remains",
+                chapter.InstalledConductors == 1 && chapter.NextIngotCost == 1600 && chapter.NextCoilCost == 195 &&
+                ExpeditionJournal.TryGetCurrent(out var secondBill) && secondBill.Progress.Contains("/1600 lingouri") &&
+                secondBill.Progress.Contains("/195 bobine"));
 
             data = LegacySave(3);
             data.quarryRelayBuilt = false;

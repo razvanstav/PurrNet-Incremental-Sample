@@ -18,6 +18,11 @@ namespace ProgressiveSample
         private readonly MeshRenderer _innerPlate;
         private readonly MeshRenderer _reactorLamp;
         private Transform _seed;
+        private Transform _germFragment;
+        private Transform _impactGauge;
+        private Transform _impactNeedle;
+        private MeshRenderer[] _shipmentLights;
+        private int _litShipmentSteps = -1;
         private GameObject _chargedSeed;
         private GameObject _youngTree;
         private GameObject[] _sealCovers;
@@ -38,19 +43,27 @@ namespace ProgressiveSample
         private readonly Mesh _crystal = ProceduralMeshKit.GetCrystalMesh();
         private readonly Mesh _rock = ProceduralMeshKit.GetSiloMoundMesh();
 
-        internal CoreFinaleLandmark(Transform owner, Vector3 intake, Vector3[] anchors, Vector3 reactor)
+        internal CoreFinaleLandmark(CoreExpedition expedition, Vector3 intake, Vector3[] anchors, Vector3 reactor)
         {
-            _seedParent = owner;
-            _root = Group(owner, "Expediția din miezul cuantic");
+            _seedParent = expedition.transform;
+            _root = Group(expedition.transform, "Expediția din miezul cuantic");
             _resonators = new GameObject[anchors.Length];
             _phaseArcs = new MeshRenderer[anchors.Length];
 
             var intakeRoot = At(_root, "Regulator cuantic", intake);
             _reactor = At(_root, "Ancoră Planetară", reactor);
+            MachineStatusSign.Register(intakeRoot, new Vector3(1.7f, 1.4f, 0), expedition.ReadRegulator);
+            MachineStatusSign.Register(_reactor, new Vector3(2.4f, 3f, .8f), expedition.ReadReactor);
             var detail = new Shapes();
+            if (_detailed) BuildImpactSurvey(expedition, detail);
             _intakeSample = BuildIntake(intakeRoot, detail);
             for (int i = 0; i < anchors.Length; i++)
-                _resonators[i] = BuildResonator(At(_root, $"Rezonator {i + 1}", anchors[i]), detail, i);
+            {
+                var mount = At(_root, $"Rezonator {i + 1}", anchors[i]);
+                _resonators[i] = BuildResonator(mount, detail, i);
+                int index = i;
+                MachineStatusSign.Register(mount, new Vector3(1.4f, 1.8f, 0f), () => expedition.ReadResonator(index));
+            }
             (_innerPlate, _reactorLamp, _fragment) = BuildReactor(detail);
             detail.Dispose();
             Refresh(false, false, 0, false);
@@ -73,7 +86,7 @@ namespace ProgressiveSample
 
         internal void Celebrate()
         {
-            if (!_reactorPulse)
+            if (!_reactorPulse && !WorkshopUI.ReducedMotion)
                 _reactorPulse = CoreFinalePulse.Spawn(_reactor, new Color(.31f, .93f, 1f), 5f, 44f, 2.45f);
         }
 
@@ -106,6 +119,7 @@ namespace ProgressiveSample
             for (int i = 0; i < _sealCovers.Length; i++)
             {
                 _sealCovers[i].SetActive(i >= opened);
+                _sealCovers[i].transform.localPosition = ready && i == opened ? Vector3.forward * .36f : Vector3.zero;
                 _sealLights[i].sharedMaterial = i < opened ? _armed : ready && i == opened ? _active : _dark;
             }
         }
@@ -128,7 +142,8 @@ namespace ProgressiveSample
             _chargedSeed = charge.gameObject;
             detail.Arc(_amber, .36f, .69f, .38f, .08f, 0, 360, 12);
             detail.Bake(charge, "Cuib luminat");
-            Part(charge, "Fragment adus acasă", _crystal, _active, new(0, 1.28f, 0), new(1.5f, 1.5f, 1.5f)).transform.localRotation = Quaternion.Euler(18f, 32f, 12f);
+            _germFragment = Part(charge, "Fragment adus acasă", _crystal, _active, new(0, 1.28f, 0), new(1.5f, 1.5f, 1.5f)).transform;
+            _germFragment.localRotation = Quaternion.Euler(18f, 32f, 12f);
             Part(charge, "Sămânță în repaus", _crystal, _amber, new(0, .57f, 0), new(.88f, .88f, .88f));
             _youngTree = GrowColossus(_seed, detail);
             detail.Dispose();
@@ -145,8 +160,87 @@ namespace ProgressiveSample
 
         internal void CelebrateSeed()
         {
-            if (_seed && !_seedPulse)
+            if (_seed && !_seedPulse && !WorkshopUI.ReducedMotion)
                 _seedPulse = CoreFinalePulse.Spawn(_seed, new Color(1f, .75f, .24f), 1.2f, 25f, 2.55f, _youngTree.transform);
+        }
+
+        private void BuildImpactSurvey(CoreExpedition expedition, Shapes detail)
+        {
+            var scar = At(_root, "Cicatrice de impact", expedition.ImpactSurveyPosition);
+            var basalt = MaterialPalette.Get(new(.095f,.085f,.115f), .46f, .34f);
+            var cinder = MaterialPalette.Get(new(.38f,.17f,.12f), .30f, .18f);
+            var ember = MaterialPalette.Get(new(1f,.42f,.10f), .50f, .28f, new(.81f,.16f,.025f));
+            detail.Round(basalt, Vector3.up * .13f, 1.56f, .18f);
+            for (int i = 0; i < 9; i++)
+            {
+                float bearing = i * 40f + 7f;
+                Vector3 ray = Ray(bearing);
+                Vector3 rim = ray * (1.55f + i % 3 * .13f);
+                detail.Arc(i % 2 == 0 ? basalt : cinder, 1.44f, 2.05f + .12f * (i % 3), .13f,
+                    .20f + (i % 4) * .18f, bearing - 15f, 28f, 3);
+                detail.Beam(ember, ray * .46f + Vector3.up * .32f, rim + Vector3.up * .33f, .07f);
+                if (i % 2 == 0)
+                    detail.Beam(cinder, rim + Vector3.up*.39f, ray * (2.62f + i%3*.14f) + Vector3.up*.09f, .23f);
+            }
+            detail.Bake(scar, "Buză de bazalt și zgură incandescentă");
+            var fall = Part(scar, "Fragment înfipt în crater", _rock, basalt, new(.02f,.66f,.11f), new(1.43f,2.1f,1.31f)).transform;
+            fall.localRotation = Quaternion.Euler(-14,28,21);
+            Part(scar, "Crustă fierbinte", _crystal, ember, new(-.46f,.94f,-.41f), new(.54f,1.12f,.62f));
+            _impactGauge = Group(scar, "Indicatorul comenzii de meteorit");
+            _impactGauge.localPosition = new(-1.86f, 0, -1.93f);
+            _impactGauge.localRotation = Quaternion.Euler(0, 28, 0);
+            detail.Round(_charcoal, new(0,.14f,0), .80f, .22f);
+            detail.Box(_slate, new(0,.79f,0), new(.63f,1.15f,.47f));
+            detail.Box(_ochre, new(0,1.35f,0), new(1.57f,.23f,1.35f));
+            detail.Box(_charcoal, new(0,1.48f,0), new(1.44f,.14f,1.24f));
+            detail.Arc(_ceramic, .43f,.50f,1.56f,.038f,-74f,148f,12);
+            detail.Bake(_impactGauge, "Carcasă și cadran de loturi");
+            _shipmentLights = new MeshRenderer[4];
+            for (int i = 0; i < _shipmentLights.Length; i++)
+            {
+                detail.Box(_dark, new((i - 1.5f) * .29f,1.575f,-.40f), new(.21f,.065f,.14f));
+                _shipmentLights[i] = detail.Bake(_impactGauge, $"Lot {i + 1}");
+            }
+            _impactNeedle = Group(_impactGauge, "Acul comenzii");
+            detail.Beam(ember, Vector3.up * 1.61f, new(0,1.61f,.48f), .08f);
+            detail.Round(_ceramic, Vector3.up * 1.59f, .09f, .085f);
+            detail.Bake(_impactNeedle, "Ac emailat");
+            MachineStatusSign.Register(_impactGauge, new(0, 2f, 0), () =>
+                new MachineStatus("Observator de impact", "Comanda atelierului", expedition.MeteoriteProgress,
+                    expedition.DrillMaterialsReady ? "Lot complet" : "Livrare la tocător sau releu",
+                    WorkshopUI.Honey, (float)(expedition.CaptureState().meteoriteDelivered / CoreExpedition.MeteoriteDeliveryGoal)));
+        }
+
+        internal void Animate(Vector3 observer, int anchors, int seals, float shipment)
+        {
+            if (!_detailed) return;
+            bool still = WorkshopUI.ReducedMotion;
+            if (_impactGauge && (_impactGauge.position - observer).sqrMagnitude < 6400f)
+            {
+                _impactNeedle.localRotation = Quaternion.Euler(0, Mathf.Lerp(-74f, 74f, shipment), 0);
+                int steps = Mathf.Clamp(Mathf.FloorToInt(shipment * _shipmentLights.Length), 0, _shipmentLights.Length);
+                if (steps != _litShipmentSteps)
+                {
+                    for (int i = 0; i < _shipmentLights.Length; i++)
+                        _shipmentLights[i].sharedMaterial = i < steps ? _amber : _dark;
+                    _litShipmentSteps = steps;
+                }
+            }
+            if (seals < _resonators.Length && (_reactor.position - observer).sqrMagnitude < 10000f)
+            {
+                float charge = anchors / (float)_resonators.Length;
+                float phase = still ? 0f : Time.time;
+                _fragment.localPosition = Vector3.up * (4.12f + charge * (.27f + .18f * Mathf.Sin(phase * 2f)));
+                _fragment.localRotation = Quaternion.Euler(-11f + 6f * charge, 28f + phase * charge * 26f, 16f - 9f * charge);
+                if (anchors == _resonators.Length && _sealCovers != null)
+                    _sealCovers[seals].transform.localPosition = Vector3.forward * (.39f + .13f * Mathf.Sin(phase * 2.1f));
+            }
+            if (_germFragment && _chargedSeed.activeInHierarchy && (_seed.position - observer).sqrMagnitude < 6400f)
+            {
+                float phase = still ? 0f : Time.time;
+                _germFragment.localPosition = Vector3.up * (1.28f + .12f * Mathf.Sin(phase * 1.9f));
+                _germFragment.localRotation = Quaternion.Euler(18f, 32f + phase * 25f, 12f);
+            }
         }
 
         private GameObject BuildIntake(Transform root, Shapes detail)
@@ -529,7 +623,7 @@ namespace ProgressiveSample
         private void Update()
         {
             _elapsed += Time.unscaledDeltaTime;
-            float t = Mathf.Clamp01(_elapsed / _duration);
+            float t = WorkshopUI.ReducedMotion ? 1f : Mathf.Clamp01(_elapsed / _duration);
             Draw(t);
             if (t >= 1f) Destroy(gameObject);
         }

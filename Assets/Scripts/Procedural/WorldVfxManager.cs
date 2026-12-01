@@ -84,11 +84,8 @@ namespace ProgressiveSample
         public static void SpawnHitBurst(Vector3 pos, ResourceType type, int count = 7)
         {
             if (Instance == null) return;
-            var res = ResourceCatalog.Get(type);
-            Mesh mesh = (type == ResourceType.Crystal || type == ResourceType.CoreMatter)
-                ? ProceduralMeshKit.GetCrystalMesh()
-                : ProceduralMeshKit.GetOreNuggetMesh();
-            Material mat = MaterialPalette.Get(res.PrimaryColor, 0.55f, type == ResourceType.Gold || type == ResourceType.Copper ? 0.65f : 0.15f, res.EmissionColor);
+            var (mesh, mat) = BreakSurface(type, .55f,
+                type == ResourceType.Gold || type == ResourceType.Copper ? .65f : .15f, 1f);
 
             for (int i = 0; i < count; i++)
             {
@@ -106,11 +103,7 @@ namespace ProgressiveSample
         public static void SpawnShatterBurst(Vector3 pos, ResourceType type, bool isMega = false)
         {
             if (Instance == null) return;
-            var res = ResourceCatalog.Get(type);
-            Mesh mesh = (type == ResourceType.Crystal || type == ResourceType.CoreMatter)
-                ? ProceduralMeshKit.GetCrystalMesh()
-                : ProceduralMeshKit.GetOreNuggetMesh();
-            Material mat = MaterialPalette.Get(res.PrimaryColor, 0.60f, 0.30f, res.EmissionColor * 1.15f);
+            var (mesh, mat) = BreakSurface(type, .60f, .30f, 1.15f);
 
             int count = isMega ? 20 : 12;
             for (int i = 0; i < count; i++)
@@ -146,14 +139,13 @@ namespace ProgressiveSample
         public static void SpawnShredderSparks(Vector3 pos, ResourceType type, bool isCrit, bool isOverclock)
         {
             if (Instance == null) return;
-            var res = ResourceCatalog.Get(type);
-            Material chipMat = MaterialPalette.Get(res.PrimaryColor, 0.35f, 0.20f, res.EmissionColor);
+            var (mesh, chipMat) = BreakSurface(type, .35f, .20f, 1f, shredder: true);
             int chipCount = isCrit ? 7 : 3;
 
             for (int i = 0; i < chipCount; i++)
             {
                 Vector3 vel = new(Random.Range(-2.6f, 2.6f), Random.Range(3.2f, 6.2f), Random.Range(-2.6f, 2.6f));
-                Instance.Emit(pos, vel, ProceduralMeshKit.GetOreNuggetMesh(), chipMat,
+                Instance.Emit(pos, vel, mesh, chipMat,
                     scale: Random.Range(0.18f, 0.34f),
                     lifetime: Random.Range(0.32f, 0.55f),
                     gravity: 15f,
@@ -223,6 +215,16 @@ namespace ProgressiveSample
             }
         }
 
+        private static (Mesh mesh, Material mat) BreakSurface(ResourceType type, float gloss, float metal,
+            float glow, bool shredder = false)
+        {
+            if (ForestArtStyle.Detailed) return OreDepositArt.Fracture(type);
+            var resource = ResourceCatalog.Get(type);
+            bool crystal = !shredder && (type == ResourceType.Crystal || type == ResourceType.CoreMatter);
+            var mesh = crystal ? ProceduralMeshKit.GetCrystalMesh() : ProceduralMeshKit.GetOreNuggetMesh();
+            return (mesh, MaterialPalette.Get(resource.PrimaryColor, gloss, metal, resource.EmissionColor * glow));
+        }
+
         private void Emit(Vector3 pos, Vector3 velocity, Mesh mesh, Material mat, float scale, float lifetime, float gravity, bool bounce)
         {
             if (_active.Count >= MaxActiveParticles)
@@ -241,6 +243,13 @@ namespace ProgressiveSample
             slot.Elapsed = 0f;
             slot.Lifetime = Mathf.Max(0.12f, lifetime);
             slot.Bounce = bounce;
+            if (WorkshopUI.ReducedMotion)
+            {
+                slot.Velocity *= .45f;
+                slot.SpinDeg *= .18f;
+                slot.Lifetime *= .68f;
+                slot.Bounce = false;
+            }
             slot.Transform.gameObject.SetActive(true);
             _active.Add(slot);
         }

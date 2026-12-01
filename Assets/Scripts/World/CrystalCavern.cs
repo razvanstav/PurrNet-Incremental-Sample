@@ -6,9 +6,17 @@ namespace ProgressiveSample
     {
         private readonly Transform[] _lasers = new Transform[CrystalExpedition.TowerCount];
         private readonly Transform[] _rotors = new Transform[CrystalExpedition.TowerCount];
+        private readonly MeshRenderer[] _beams = new MeshRenderer[CrystalExpedition.TowerCount];
+        private readonly MeshRenderer[] _lenses = new MeshRenderer[CrystalExpedition.TowerCount];
+        private readonly MeshRenderer[,] _receivers = new MeshRenderer[CrystalExpedition.TowerCount, 3];
+        private float _lastPulse;
+        private int _face;
         private readonly GameObject[] _powerLines = new GameObject[CrystalExpedition.TowerCount];
         private readonly GameObject[] _halos = new GameObject[CrystalExpedition.TowerCount];
         private readonly MeshRenderer[] _foreheads = new MeshRenderer[CrystalExpedition.TowerCount];
+        private readonly Transform[] _skulls = new Transform[CrystalExpedition.TowerCount];
+        private readonly Quaternion[] _restPose = new Quaternion[CrystalExpedition.TowerCount];
+        private readonly float[] _attention = new float[CrystalExpedition.TowerCount];
         private readonly GameObject _hydra;
         private readonly GameObject _rubble;
         private readonly Material _slate = MaterialPalette.Get(new Color(.12f, .20f, .27f), .38f, .45f);
@@ -27,21 +35,40 @@ namespace ProgressiveSample
             for (int i = 0; i < _lasers.Length; i++)
             {
                 var site = Root($"Soclu prismatic {i + 1}", owner, act.TowerPosition(i));
-                Part("Fundație", site, _chassis, _slate, Vector3.zero, new(1.7f,.56f,1.7f));
-                Part("Contact prismatic", site, _halo, _ice, Vector3.up * .45f, new(1.55f,.83f,1.55f));
                 AttachTarget(site, act, i, false);
+                var turret = Root("Turn laser", site, site.position);
+                _lasers[i] = turret;
+                if (ForestArtStyle.Detailed)
+                {
+                    OreDepositArt.ExtractionPart(site, 0);
+                    OreDepositArt.ExtractionPart(turret, 1);
+                }
+                else
+                {
+                    Part("Fundație", site, _chassis, _slate, Vector3.zero, new(1.7f,.56f,1.7f));
+                    Part("Contact prismatic", site, _halo, _ice, Vector3.up * .45f, new(1.55f,.83f,1.55f));
+                    Part("Piedestal", turret, _pylon, _steel, Vector3.up * .2f, new(1.8f,1.05f,1.8f));
+                    for (int ring = 0; ring < 3; ring++)
+                        Part("Disipator", turret, _halo, _steel, Vector3.up * (1.45f + .25f * ring), new(.86f,1.0f,.86f));
+                }
                 for (int vein = 0; vein < 3; vein++)
                 {
                     Vector3 pos = VeinPosition(vein);
+                    if (ForestArtStyle.Detailed)
+                    {
+                        var face = OreDepositArt.ExtractionPart(site, vein + 2);
+                        face.localPosition = pos;
+                        face.localRotation = Quaternion.Euler(0,vein*120,0);
+                        face.localScale = new(1.08f,.56f,1.08f);
+                        var pad = Part("Contactul filonului", site, _crystal, _ice,
+                            pos.normalized * 2.92f + Vector3.up * .61f, new(.64f,.62f,.60f));
+                        _receivers[i,vein] = pad.GetComponent<MeshRenderer>();
+                        continue;
+                    }
                     Part("Filon", site, _rock, _slate, pos, new(.96f,.55f,1.25f));
                     var shard = Part("Veină de cristal", site, _crystal, _ice, pos + Vector3.up * .45f, new(1.6f,1.8f,1.4f));
                     shard.localRotation = Quaternion.Euler(12, vein * 45, 28);
                 }
-                var turret = Root("Turn laser", site, site.position);
-                _lasers[i] = turret;
-                Part("Piedestal", turret, _pylon, _steel, Vector3.up * .2f, new(1.8f,1.05f,1.8f));
-                for (int ring = 0; ring < 3; ring++)
-                    Part("Disipator", turret, _halo, _steel, Vector3.up * (1.45f + .25f * ring), new(.86f,1.0f,.86f));
                 var rotor = Root("Turelă rotativă", turret, turret.position + Vector3.up * 2.7f);
                 _rotors[i] = rotor;
                 if (ForestArtStyle.Detailed)
@@ -50,8 +77,11 @@ namespace ProgressiveSample
                     Part("Cap optic", rotor, _chassis, _ice, new(0,-.2f,.15f), new(.6f,.68f,.9f));
                 var emitter = Part("Lentilă", rotor, _crystal, _live, new(0,.02f,.72f), new(.9f,.8f,.9f));
                 emitter.localRotation = Quaternion.Euler(90, 0, 0);
-                var beam = Strut("Fascicul de extracție", rotor, new(0,.02f,.72f), new(0,-2.16f,3.35f), .09f, _live);
-                beam.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _lenses[i] = emitter.GetComponent<MeshRenderer>();
+                Vector3 beamTip = ForestArtStyle.Detailed ? new(0,-2.09f,2.92f) : new(0,-2.16f,3.35f);
+                var beam = Strut("Fascicul de extracție", rotor, new(0,.02f,.72f), beamTip, .09f, _live);
+                _beams[i] = beam.GetComponent<MeshRenderer>();
+                _beams[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 Vector3 end = act.HeadPosition(i) - site.position;
                 _powerLines[i] = Strut("Fibră optică", site, Vector3.up * .17f, end + Vector3.up * .17f, .13f, _ice).gameObject;
             }
@@ -78,6 +108,11 @@ namespace ProgressiveSample
                 Vector3 crown = floor + Vector3.up * (i == 1 ? 6.4f : 4.7f);
                 _foreheads[i] = ForestArtStyle.Detailed ? BuildPrismaticHead(body, floor, crown) :
                     BuildClassicHead(body, floor, crown);
+                if (ForestArtStyle.Detailed)
+                {
+                    _skulls[i] = _foreheads[i].transform.parent;
+                    _restPose[i] = _skulls[i].localRotation;
+                }
                 var target = Root($"Capul {i + 1}", body, act.HeadPosition(i));
                 AttachTarget(target, act, i, true);
                 _halos[i] = Part("Reflexie pe sol", target, _halo, _live, Vector3.up*.12f, new(2.3f,1,2.3f)).gameObject;
@@ -151,16 +186,56 @@ namespace ProgressiveSample
 
         public void Animate(Vector3 player, int installed, int activeHead)
         {
+            bool still = WorkshopUI.ReducedMotion;
+            var economy = EconomyManager.Instance;
+            bool running = economy && economy.GoldDrillBuilt && installed > 0;
+            float delivery = running ? (float)(economy.CaptureCrystalIndustry().towerSeconds / EconomyManager.TowerPulseSeconds) : 0f;
+            if (running && delivery + .01f < _lastPulse) _face = (_face + 1) % 3;
+            _lastPulse = delivery;
             for (int i = 0; i < installed; i++)
             {
                 if ((_rotors[i].position - player).sqrMagnitude > 10000) continue;
+                if (_receivers[i,0])
+                {
+                    AimExtractor(i, delivery, running, still);
+                    continue;
+                }
                 float phase = Time.time / (float)EconomyManager.TowerPulseSeconds + i / 3f;
-                float sweep = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.80f, 1, Mathf.Repeat(phase,1)));
+                float sweep = still ? 0f : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.80f, 1, Mathf.Repeat(phase,1)));
                 _rotors[i].localRotation = Quaternion.Euler(0, (Mathf.Floor(phase) + sweep) * 120f, 0);
             }
             if (activeHead < 0 || (_halos[activeHead].transform.position - player).sqrMagnitude > 10000) return;
-            float pulse = 2.34f + .22f * Mathf.Sin(Time.time*5);
+            float pulse = still ? 2.34f : 2.34f + .22f * Mathf.Sin(Time.time*5);
             _halos[activeHead].transform.localScale = new(pulse,1,pulse);
+            if (!_skulls[0]) return;
+            for (int i = 0; i < _skulls.Length; i++)
+            {
+                float target = i == activeHead ? 1f : 0f;
+                _attention[i] = still ? target : Mathf.MoveTowards(_attention[i], target, Time.deltaTime * 2.4f);
+                Vector3 toward = _hydra.transform.InverseTransformDirection(player - _skulls[i].position);
+                float yaw = Mathf.Clamp(Mathf.Atan2(-toward.x, -toward.z) * Mathf.Rad2Deg, -18f, 18f);
+                float breath = still ? 0f : Mathf.Sin(Time.time * 1.21f + i * 2.1f) * 2.2f;
+                _skulls[i].localRotation = _restPose[i] * Quaternion.Euler(breath - 12f * _attention[i],
+                    yaw * _attention[i], breath * .55f);
+            }
+        }
+
+        private void AimExtractor(int tower, float progress, bool running, bool still)
+        {
+            int face = (_face + tower) % 3;
+            float settle = still ? 1f : Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0f,.18f,progress));
+            _rotors[tower].localRotation = Quaternion.Euler(0f,(face - 1 + settle) * 120f,0f);
+            bool engaged = running && progress >= .18f;
+            bool hot = engaged && progress >= .76f;
+            _beams[tower].enabled = engaged;
+            _beams[tower].sharedMaterial = hot ? _live : _ice;
+            var beam = _beams[tower].transform;
+            var size = beam.localScale;
+            float width = hot ? .20f : .07f + .065f * progress;
+            beam.localScale = new(width, size.y, width);
+            _lenses[tower].sharedMaterial = hot ? _live : engaged ? _ice : _amethyst;
+            for (int i = 0; i < 3; i++)
+                _receivers[tower,i].sharedMaterial = engaged && i == face ? (hot ? _live : _ice) : _amethyst;
         }
 
         private Transform Strut(string name, Transform parent, Vector3 start, Vector3 end, float width, Material material)

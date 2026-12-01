@@ -17,8 +17,8 @@ namespace ProgressiveSample
         public static CrystalExpedition Instance { get; private set; }
         public const int TowerCount = 3;
         public const int TotalSegments = 12;
-        private static readonly int[] CapacitorCosts = { 90, 270, 900 };
-        private static readonly int[] IngotCosts = { 35, 95, 185 };
+        private static readonly int[] CapacitorCosts = { 135, 410, 1350 };
+        private static readonly int[] IngotCosts = { 42, 115, 225 };
         private static readonly Vector3[] TowerOffsets = { new(-8, 0, 785), new(10, 0, 910), new(-6, 0, 1035) };
         private static readonly Vector3[] HeadOffsets = { new(-7, 0, -3), new(0, 0, 2), new(7, 0, -3) };
         private static readonly int[] HeadOrder = { 0, 2, 1, 2, 0, 1, 0, 1, 2, 1, 2, 0 };
@@ -153,46 +153,47 @@ namespace ProgressiveSample
             return task != Task.BuildDrill || Distance(player.transform.position, position) > 3f;
         }
 
-        public string ObjectiveText
+        public string ObjectiveText => Open && PlayerSuck.LocalInstance && EconomyManager.Instance
+            ? (MeteoriteUnlocked ? (Time.unscaledTime < _clearedAt + 45f ? "Drumul către meteorit e liber." : "") :
+                ReadMission(PlayerSuck.LocalInstance, EconomyManager.Instance).Summary) : "";
+
+        internal MissionObjective ReadMission(PlayerSuck player, EconomyManager economy)
         {
-            get
+            var task = CurrentTask(player, economy);
+            Vector3 from = player.transform.position;
+            bool built = economy.GoldDrillBuilt;
+            Vector3 point = Target(task, from, built);
+            int capacitorsNeeded = built ? NextCapacitorCost : 1;
+            string capacitors = $"{Mathf.Min(economy.PhotonicCapacitors, capacitorsNeeded)}/{capacitorsNeeded} " +
+                (capacitorsNeeded == 1 ? "condensator" : "condensatoare");
+            string ingots = $"{Mathf.Min(economy.GoldIngots, NextIngotCost)}/{NextIngotCost} lingouri";
+            string stock = built ? $"{capacitors} · {ingots}" : capacitors;
+            string cargo = $"În rucsac · {MachineStatus.Quantity(player.GetCarriedUnits(ResourceType.Crystal))} cristal";
+            switch (task)
             {
-                var player = PlayerSuck.LocalInstance;
-                var economy = EconomyManager.Instance;
-                if (!Open || player == null || economy == null) return "";
-                var task = CurrentTask(player, economy);
-                var pos = player.transform.position;
-                if (task == Task.Finished)
-                {
-                    if (Distance(pos, _center) <= 9f) return "[5] Spre Centura de Impact. Sparge primul zăcământ de meteorit.";
-                    return Time.unscaledTime < _clearedAt + 45f ? "Hidra s-a spart. Dincolo de 1.080 m poți extrage meteorit." : "";
-                }
-                if (Distance(pos, _center) <= 9) return "[4] Spre Cavernele de Cristal. " +
-                    (economy.GoldDrillBuilt ? $"Turnuri prismatice {InstalledTowers}/3." : "Primul condensator pornește sonda de aur.");
-                var target = Target(task, pos, economy.GoldDrillBuilt);
-                float distance = Distance(pos, target);
-                string bearing = distance < 3 ? "aici" : $"{BiomeRingCatalog.GetCardinalDirectionRO(pos, target)} {distance:0} m";
-                string stock = economy.GoldDrillBuilt ? $"Turn {Mathf.Min(InstalledTowers + 1, TowerCount)}/3 · " +
-                    $"Condensatori {economy.PhotonicCapacitors}/{NextCapacitorCost} · Lingouri {economy.GoldIngots}/{NextIngotCost}" :
-                    $"Sondă de aur · {economy.PhotonicCapacitors}/1 condensator";
-                switch (task)
-                {
-                    case Task.Mine: return $"{stock}\n" + (economy.GoldDrillBuilt ?
-                        $"Extrage cristal spre turn · {bearing}. [G] Mută releul lângă filon." :
-                        $"Sparge și aspiră cristal · {bearing}. Adu {EconomyManager.CrystalPerCapacitor} unități la terminal.");
-                    case Task.Deposit: return $"{stock}\n" + (economy.GoldDrillBuilt ?
-                        $"Descarcă la releu · {bearing}, sau mută-l aici cu [G]." : $"Du cristalul la terminal · {bearing}.");
-                    case Task.BuildDrill: return $"{stock}\n" + (InRing(pos) ? "[G] Montează sonda auriferă și releul de cristal." :
-                        $"Intră în cavernă · {bearing}, apoi apasă [G].");
-                    case Task.Wait: return $"{stock}\n" + (economy.GoldDrillBuilt ?
-                        $"Presa formează condensatori, sonda livrează lingouri. Soclul · {bearing}." :
-                        "Presa formează primul condensator. Apoi apasă [G] în cavernă.");
-                    case Task.Install: return $"{stock}\nDash în soclu · {bearing}. " + (InstalledTowers == 1 ?
-                        "Lentila celui de-al doilea turn va accelera presa de condensatori." :
-                        "Turnul extrage cristal și luminează un cap al Hidrei.");
-                    default: return $"Hidra Prismatică · {RemainingSegments}/{TotalSegments} fațete\n" +
-                        $"Dash în capul luminat ({HeadNames[ActiveHead]}) · {bearing}. Urmărește lumina după impact.";
-                }
+                case Task.Mine:
+                    return new MissionObjective(4, "Lumina din cristal", "Sub Obelisc ai găsit o cavernă cu trei turnuri stinse. Cristalele vor încărca primul condensator.",
+                        Distance(from, _center) <= 9f ? "Pleacă de la bază cu [4] și extrage cristal." : "Sparge cristalul și aspiră fragmentele.",
+                        _markedOre && _markedOre.transform.position == point ? "Filon de cristal" : "Caverna de cristal", point, stock, cargo,
+                        availableAtWorkshop: Distance(from, _center) <= 9f);
+                case Task.Deposit:
+                    return new MissionObjective(4, "Fragmente pentru presă", "Presa adună lumina cristalelor în condensatoare. Releul o aprovizionează direct de pe teren.",
+                        built ? "Descarcă fragmentele la releu." : "Du fragmentele la terminal.", built ? "Releul de cristal" : "Terminalul de cristal", point, stock, cargo);
+                case Task.BuildDrill:
+                    return new MissionObjective(4, "Sonda din câmpul de aur", "Cu primul condensator poți porni sonda care va aduce aurul pentru turnuri.",
+                        "În cavernă, montează sonda și releul cu [G].", "Loc de releu", point, stock);
+                case Task.Wait:
+                    return new MissionObjective(4, "Piese pentru turnuri", "Presa adună lumina cristalelor, iar sonda aprovizionează turnătoria cu aur. Poți pleca spre soclu cât se pregătesc piesele.",
+                        built && Distance(from, point) > 6f ? "Găsește soclul următorului turn." :
+                        economy.PhotonicCapacitors < capacitorsNeeded ? "Presa încarcă următoarele condensatoare." : "Turnătoria pregătește lingourile.",
+                        built ? "Soclul turnului" : "Terminalul de cristal", point, stock, economy.PhotonicCapacitors < capacitorsNeeded ? capacitors : ingots);
+                case Task.Install:
+                    return new MissionObjective(4, InstalledTowers switch { 0 => "Prima rază", 1 => "Al doilea turn", _ => "Lumina spre Hidră" },
+                        "Turnurile conduc lumina prin cavernă. Când termini al treilea turn, caută capul Hidrei pe care cade raza.",
+                        "Montează turnul la soclul marcat [Spațiu].", "Soclul turnului", point, stock);
+                default:
+                    return new MissionObjective(4, "Hidra prismatică", "Lumina sare de pe un cap pe altul. Numai fațeta luminată conduce lovitura prin cristal.",
+                        "Lovește capul luminat cu [Spațiu].", $"Capul {HeadNames[ActiveHead]}", point, $"{RemainingSegments}/{TotalSegments} fațete rămase");
             }
         }
 

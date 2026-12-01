@@ -17,8 +17,8 @@ namespace ProgressiveSample
         public static GoldExpedition Instance { get; private set; }
         public const int ConductorCount = 2;
         public const int ObeliskHealth = 120000;
-        private const int FirstIngotCost = 180;
-        private const int SecondIngotCost = 1040;
+        private const int FirstIngotCost = 270;
+        private const int SecondIngotCost = 1600;
         private const int DischargeDamage = 3200;
         private const float HitRange = 6f;
         private const float FirstStationRadius = 500f;
@@ -38,7 +38,7 @@ namespace ProgressiveSample
         public bool CrystalUnlocked => _state.crystalUnlocked;
         public int InstalledConductors => _state.installedConductors;
         public int NextIngotCost => InstalledConductors switch { 0 => FirstIngotCost, 1 => SecondIngotCost, _ => 0 };
-        public int NextCoilCost => InstalledConductors switch { 0 => 60, 1 => 160, _ => 0 };
+        public int NextCoilCost => InstalledConductors switch { 0 => 75, 1 => 195, _ => 0 };
         public float RemainingHealth => Mathf.Max(0, ObeliskHealth - _state.damage);
         public Vector3 GoldEntryPosition => _center + Vector3.forward * (GoldRing.InnerRadius + 8f);
         public Vector3 ObeliskPosition => _center + Vector3.forward * (GoldRing.OuterRadius - 2f);
@@ -63,6 +63,12 @@ namespace ProgressiveSample
         {
             _landmark = new GoldObelisk(transform, this);
             RefreshLandmark();
+        }
+
+        private void Update()
+        {
+            if (InstalledConductors > 0 && PlayerSuck.LocalInstance)
+                _landmark?.Animate(PlayerSuck.LocalInstance.transform.position, InstalledConductors, CrystalUnlocked);
         }
 
         private void OnDestroy()
@@ -153,49 +159,47 @@ namespace ProgressiveSample
             return task != Task.Commission || FlatDistance(player.transform.position, position) > 3f;
         }
 
-        public string ObjectiveText
+        public string ObjectiveText => InGold && PlayerSuck.LocalInstance && EconomyManager.Instance
+            ? (CrystalUnlocked ? (Time.unscaledTime < _clearedAt + 45f ? "Drumul către cristal e liber." : "") :
+                ReadMission(PlayerSuck.LocalInstance, EconomyManager.Instance).Summary) : "";
+
+        internal MissionObjective ReadMission(PlayerSuck player, EconomyManager economy)
         {
-            get
+            var task = CurrentTask(player, economy);
+            Vector3 from = player.transform.position;
+            bool built = economy.CopperExtractorBuilt;
+            Vector3 point = Destination(task, from, built);
+            int ingotsNeeded = built ? NextIngotCost : 1;
+            string ingots = $"{Mathf.Min(economy.GoldIngots, ingotsNeeded)}/{ingotsNeeded} " + (ingotsNeeded == 1 ? "lingou" : "lingouri");
+            string coils = $"{Mathf.Min(economy.CopperCoils, NextCoilCost)}/{NextCoilCost} bobine";
+            string stock = built ? $"{ingots} · {coils}" : ingots;
+            string cargo = $"În rucsac · {MachineStatus.Quantity(player.GetCarriedUnits(ResourceType.Gold))} aur";
+            switch (task)
             {
-                var player = PlayerSuck.LocalInstance;
-                var economy = EconomyManager.Instance;
-                if (!InGold || player == null || economy == null) return "";
-                var task = CurrentTask(player, economy);
-                if (task == Task.Finished) return Time.unscaledTime < _clearedAt + 45f
-                    ? "Obeliscul a căzut. Dincolo de 680 m poți extrage cristal." : "";
-                var pos = player.transform.position;
-                bool built = economy.CopperExtractorBuilt;
-                string stock = built ? $"Conductor {Mathf.Min(InstalledConductors + 1, ConductorCount)}/2" +
-                    $" · Lingouri {economy.GoldIngots}/{NextIngotCost} · Bobine {economy.CopperCoils}/{NextCoilCost}" :
-                    $"Excavator de cupru · {economy.GoldIngots}/1 lingou";
-                if (FlatDistance(pos, _center) <= 9f)
-                    return task == Task.Break ? "Ambele conductoare sunt montate.\n[3] Spre Obeliscul Aurifer." : $"{stock}\n[3] Spre zona de aur.";
-                Vector3 target = Destination(task, pos, built);
-                float distance = FlatDistance(pos, target);
-                string bearing = distance < 3f ? "aici" : $"{BiomeRingCatalog.GetCardinalDirectionRO(pos, target)} {distance:0} m";
-                switch (task)
-                {
-                    case Task.Mine:
-                        if (!built) return $"{stock}\nSparge și aspiră aur · {bearing}. " +
-                            $"Rucsac {player.GetCarriedUnits(ResourceType.Gold):0.#}/{EconomyManager.GoldPerIngot} Au.";
-                        return $"{stock}\nExtrage aur · {bearing}. [G] Mută releul lângă filon.\n" +
-                            (InstalledConductors == 0 ? "Excavatorul trimite automat bobinele de cupru." :
-                                "Două prese toarnă lingourile. Cariera trimite bobine.");
-                    case Task.Deposit:
-                        return $"{stock}\n" + (built ? $"Descarcă la releu · {bearing}, sau mută-l aici cu [G]." :
-                            $"Du aurul la terminal · {bearing}. {EconomyManager.GoldPerIngot} Au formează un lingou.");
-                    case Task.Commission:
-                        return $"{stock}\n" + (InGoldRing(pos) ? "[G] Montează excavatorul și releul de aur. Costă 1 lingou." :
-                            $"Intră în zona de aur · {bearing}, apoi apasă [G].");
-                    case Task.Smelt:
-                        if (!built) return $"{stock}\nTerminalul topește primul lingou. Apoi [G] în zona de aur.";
-                        return $"{stock}\nAmplasamentul conductorului · {bearing}." +
-                            (economy.GoldIngots < NextIngotCost ? $" Topitoria lucrează ({economy.GoldOre:0} Au)." :
-                                " Excavatorul aduce bobinele rămase.");
-                    case Task.Install: return $"{stock}\nDash în soclul marcat · {bearing}. " +
-                        (InstalledConductors == 0 ? "Primul conductor pornește a doua presă de lingouri." : "Închide circuitul Obeliscului.");
-                    default: return $"Obeliscul Aurifer · {Mathf.CeilToInt(RemainingHealth)}/{ObeliskHealth} PV\nDash în miez · {bearing}. Conductoarele descarcă arcul la fiecare lovitură.";
-                }
+                case Task.Mine:
+                    return new MissionObjective(3, "Aur pentru conductori", "Dincolo de Monolit se văd două socluri goale. Pentru a le lega de Obelisc ai nevoie de aur și bobine de cupru.",
+                        FlatDistance(from, _center) <= 9f ? "Pleacă de la bază cu [3] și extrage aur." : "Sparge un filon de aur și aspiră minereul.",
+                        _markedOre && _markedOre.transform.position == point ? "Filon de aur" : "Câmpul aurifer", point, stock, cargo,
+                        availableAtWorkshop: FlatDistance(from, _center) <= 9f, usesCopperCoils: built);
+                case Task.Deposit:
+                    return new MissionObjective(3, "Aur la turnătorie", "Terminalul trimite minereul la turnătorie. Din lingouri se vor face contactele celor doi conductori.",
+                        built ? "Descarcă aurul la releul mobil." : "Descarcă aurul la terminal.", built ? "Releul de aur" : "Terminalul de aur", point, stock, cargo, usesCopperCoils: built);
+                case Task.Commission:
+                    return new MissionObjective(3, "Excavatorul din carieră", "Primul lingou pune în funcțiune excavatorul. El va asigura bobinele pentru această frontieră.",
+                        "În câmpul aurifer, montează excavatorul și releul cu [G].", "Loc de releu", point, stock);
+                case Task.Smelt:
+                    return new MissionObjective(3, "Piese pentru Obelisc", "Aurul a ajuns la turnătorie. Poți cerceta următorul soclu cât se toarnă lingourile și sosesc bobinele din carieră.",
+                        built && FlatDistance(from, point) > 6f ? "Mergi la soclul marcat cât lucrează atelierul." :
+                        economy.GoldIngots < ingotsNeeded ? "Turnătoria pregătește lingourile." : "Excavatorul aduce ultimele bobine.",
+                        built ? "Soclul conductorului" : "Terminalul de aur", point, stock, economy.GoldIngots < ingotsNeeded ? ingots : coils, usesCopperCoils: built);
+                case Task.Install:
+                    return new MissionObjective(3, InstalledConductors == 0 ? "Primul contact" : "Cablul spre Obelisc",
+                        InstalledConductors == 0 ? "Din releu pornește un cablu stins. Primul conductor îl va aprinde până la următorul soclu." :
+                        "A mai rămas o întrerupere în cablu. După montaj, urmărește-i lumina până la Obelisc.",
+                        "Montează conductorul la soclul marcat [Spațiu].", "Soclul conductorului", point, stock, usesCopperCoils: true);
+                default:
+                    return new MissionObjective(3, "Obeliscul aurifer", "Ambele socluri au prins viață. La capătul circuitului, în miezul Obeliscului se deschide o fisură.",
+                        "Lovește miezul cu [Spațiu].", "Obeliscul aurifer", point, $"Obelisc · {Mathf.CeilToInt(RemainingHealth)}/{ObeliskHealth} PV");
             }
         }
 

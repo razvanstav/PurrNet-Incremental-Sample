@@ -29,7 +29,20 @@ namespace ProgressiveSample
             ApplyHighResDisplayDefaults();
             SceneManager.sceneLoaded -= HandleSceneLoaded;
             SceneManager.sceneLoaded += HandleSceneLoaded;
+            Application.quitting -= FinishNetworkReceives;
+            Application.quitting += FinishNetworkReceives;
             BootstrapCurrentScene();
+        }
+
+        private static void FinishNetworkReceives()
+        {
+            var network = NetworkManager.main;
+            if (!network) return;
+
+            // PurrNet defers spawn messages until its next tick. Finish that work while the
+            // host still owns its objects and the scene accepts spawns. OnDestroy closes the transport.
+            network.GetConnectionBroadcaster(asServer: true)?.Disable(asServer: true);
+            network.GetConnectionBroadcaster(asServer: false)?.Disable(asServer: false);
         }
 
         private static void ApplyHighResDisplayDefaults()
@@ -88,6 +101,7 @@ namespace ProgressiveSample
                 host.AddComponent<FieldRelayManager>();
                 host.AddComponent<RuntimeHUDBuilder>();
                 host.AddComponent<TacticalRadarUI>();
+                host.AddComponent<MissionMapUI>();
                 host.AddComponent<ResearchAndPrestigeUI>();
                 host.AddComponent<SettingsModalUI>();
             }

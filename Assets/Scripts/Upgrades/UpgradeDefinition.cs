@@ -57,6 +57,7 @@ namespace ProgressiveSample
 
         public float GetStatValue(int level)
         {
+            if (maxLevel > 0) level = Mathf.Min(level, maxLevel);
             float raw = statBase + statMult * Mathf.Pow(level, statPower);
             if (grantMilestoneEvery10 && level >= 10 &&
                 upgradeType != UpgradeType.WinGame &&
@@ -68,6 +69,8 @@ namespace ProgressiveSample
                 int milestones = level / 10;
                 raw *= Mathf.Pow(1.35f, milestones);
             }
+            if (upgradeType == UpgradeType.InventorySpace)
+                return (float)System.Math.Min(int.MaxValue, (double)raw + PlayerUpgrades.SiloBagSlots);
             return raw;
         }
 

@@ -22,9 +22,24 @@ namespace ProgressiveSample
     }
 
     [Serializable]
+    public sealed class SavedBackpack
+    {
+        // The indices keep exact slot order while recurring stacks share one description on disk.
+        public PlayerSuck.CapturedStack[] stacks;
+        public int[] order;
+    }
+
+    [Serializable]
+    public struct SavedQuarryDelivery
+    {
+        public Vector3 position;
+        public double units;
+    }
+
+    [Serializable]
     public class GameSaveData
     {
-        public int version = 8;
+        public int version = 10;
         public long lastSaveUnixSeconds;
         public BigDouble credits;
         public BigDouble totalCreditsRun;
@@ -34,9 +49,13 @@ namespace ProgressiveSample
         public BigDouble coreShards;
         public BigDouble totalItemsShredded;
         public double[] siloAmounts = new double[ResourceCatalog.ResourceCount];
+        public SavedBackpack backpack;
+        public double[] incomingDepotUnits;
+        public List<SavedQuarryDelivery> incomingQuarryDeliveries = new();
         public List<SavedNodeLevel> upgradeLevels = new();
         public List<SavedNodeLevel> researchLevels = new();
         public List<SavedVector3> fieldRelays = new();
+        public RelayConstructionState relayConstruction;
         public int prestigeCount;
         public int coreAscensionCount;
         public long totalAlloysCrafted;
@@ -53,6 +72,7 @@ namespace ProgressiveSample
         public double copperOre;
         public int copperCoils;
         public int copperForgeTier;
+        public bool hasCopperWedge;
         public bool quarryRelayBuilt;
         public SavedVector3 quarryRelayPosition;
         public SavedVector3 goldRelayPosition;
@@ -72,6 +92,10 @@ namespace ProgressiveSample
 
         private float _autoSaveTimer = AutoSaveInterval;
         private bool _loaded;
+        private bool _restoring;
+        private SavedBackpack _deferredBackpack;
+        private double[] _deferredDeliveries;
+        private readonly List<SavedQuarryDelivery> _deferredQuarryDeliveries = new();
         private PlayerUpgrades _boundUpgrades;
         private readonly List<SavedNodeLevel> _lastKnownUpgradeLevels = new();
         private readonly List<SavedNodeLevel> _lastKnownResearchLevels = new();
@@ -127,6 +151,7 @@ namespace ProgressiveSample
         private void Update()
         {
             if (!_loaded) return;
+            SettleDeferredDeliveries();
 
             _autoSaveTimer -= Time.unscaledDeltaTime;
             if (_autoSaveTimer <= 0f)
@@ -188,6 +213,54 @@ namespace ProgressiveSample
                 _boundUpgrades.CollectSavedLevels(_lastKnownUpgradeLevels);
         }
 
+        internal void RememberBackpack(PlayerSuck player)
+        {
+            if (_loaded) _deferredBackpack = player.CaptureBackpack();
+        }
+
+        internal void RestoreDeferredBackpack(PlayerSuck player)
+        {
+            if (_deferredBackpack == null || !player) return;
+            var cargo = _deferredBackpack;
+            _deferredBackpack = null;
+            player.RestoreBackpack(cargo);
+        }
+
+        internal void RememberDepot(Base depot)
+        {
+            if (!_loaded) return;
+            _deferredDeliveries ??= new double[ResourceCatalog.ResourceCount];
+            depot.CollectIncomingUnits(_deferredDeliveries, _deferredQuarryDeliveries);
+        }
+
+        private void SettleDeferredDeliveries()
+        {
+            var economy = EconomyManager.Instance;
+            if (_deferredDeliveries == null || !economy) return;
+            var amounts = _deferredDeliveries;
+            for (int i = 0; i < Math.Min(ResourceCatalog.ResourceCount, amounts.Length); i++)
+            {
+                double delivered = amounts[i];
+                amounts[i] = 0;
+                if (double.IsFinite(delivered) && delivered > 0)
+                    economy.DepositToSilo((ResourceType)i, delivered, allowSingleStackOverflow: true);
+            }
+            _deferredDeliveries = null;
+            while (_deferredQuarryDeliveries.Count > 0)
+            {
+                var delivery = _deferredQuarryDeliveries[0];
+                _deferredQuarryDeliveries.RemoveAt(0);
+                CopperExpedition.Instance?.ReceiveQuarryShipment(delivery.position, delivery.units);
+            }
+        }
+
+        internal void ClearDeferredCargo()
+        {
+            _deferredBackpack = null;
+            _deferredDeliveries = null;
+            _deferredQuarryDeliveries.Clear();
+        }
+
         public void LoadIfAvailable(PlayerUpgrades upgrades)
         {
             if (upgrades != null)
@@ -195,6 +268,7 @@ namespace ProgressiveSample
 
             if (_loaded) return;
             _loaded = true;
+            _restoring = true;
 
             try
             {
@@ -208,6 +282,15 @@ namespace ProgressiveSample
                 var data = JsonUtility.FromJson<GameSaveData>(json);
                 if (data == null)
                     return;
+
+                var depot = FindAnyObjectByType<Base>();
+                if (depot) depot.ClearFlyingLootForReset();
+                _deferredDeliveries = data.incomingDepotUnits;
+                _deferredQuarryDeliveries.Clear();
+                if (data.incomingQuarryDeliveries != null)
+                    _deferredQuarryDeliveries.AddRange(data.incomingQuarryDeliveries);
+                _deferredBackpack = data.backpack ?? new SavedBackpack();
+                RestoreDeferredBackpack(PlayerSuck.LocalInstance);
 
                 if (data.upgradeLevels != null)
                 {
@@ -306,6 +389,7 @@ namespace ProgressiveSample
 
                 if (FieldRelayManager.Instance != null)
                 {
+                    FieldRelayManager.Instance.ClearConstruction();
                     FieldRelayManager.Instance.LoadSavedPositions(data.fieldRelays);
                     var p = data.quarryRelayPosition;
                     FieldRelayManager.Instance.RestoreQuarryRelay(data.quarryRelayBuilt, new Vector3(p.x, p.y, p.z));
@@ -322,10 +406,11 @@ namespace ProgressiveSample
                         data.coreShards,
                         data.totalItemsShredded,
                         data.siloAmounts);
-                    EconomyManager.Instance.RestoreCopper(data.copperOre, data.copperCoils, data.copperForgeTier);
+                    EconomyManager.Instance.RestoreCopper(data.copperOre, data.copperCoils, data.copperForgeTier, data.hasCopperWedge);
                     EconomyManager.Instance.RestoreGoldIndustry(data.version < 6 ? null : data.goldIndustry);
                     EconomyManager.Instance.RestoreCrystalIndustry(data.version < 7 ? null : data.crystalIndustry);
-                    CoreExpedition.Instance?.MoveLegacyMatter(EconomyManager.Instance);
+                    CoreExpedition.Instance?.MoveLegacyMatter(EconomyManager.Instance, data.version < 10);
+                    SettleDeferredDeliveries();
                     double offlineSeconds = ProcessOfflineProgress(data.lastSaveUnixSeconds);
                     if (data.version >= 7) EconomyManager.Instance.AdvanceCrystalIndustry(offlineSeconds);
                     // Grandfather completed chapters only after simulating the equipment held on the old version.
@@ -347,12 +432,14 @@ namespace ProgressiveSample
                     relays?.RestoreGoldRelay(new Vector3(p.x, p.y, p.z));
                     var c = data.crystalRelayPosition;
                     relays?.RestoreCrystalRelay(new Vector3(c.x, c.y, c.z));
+                    relays?.RestoreConstruction(data.relayConstruction);
                 }
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[SaveManager] Nu s-a putut încărca salvarea: {ex.Message}");
             }
+            finally { _restoring = false; }
         }
 
         private double ProcessOfflineProgress(long lastSaveUnixSeconds)
@@ -422,7 +509,7 @@ namespace ProgressiveSample
 
         public void SaveGame()
         {
-            if (!_loaded || EconomyManager.Instance == null || ForestExpedition.Instance == null ||
+            if (!_loaded || _restoring || EconomyManager.Instance == null || ForestExpedition.Instance == null ||
                 CopperExpedition.Instance == null || GoldExpedition.Instance == null || CrystalExpedition.Instance == null ||
                 FieldRelayManager.Instance == null)
                 return;
@@ -442,6 +529,7 @@ namespace ProgressiveSample
                     copperOre = econ.CopperOre,
                     copperCoils = econ.CopperCoils,
                     copperForgeTier = econ.CopperForgeTier,
+                    hasCopperWedge = econ.HasCopperWedge,
                     lastSaveUnixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     credits = econ.Credits,
                     totalCreditsRun = econ.TotalCreditsRun,
@@ -451,6 +539,8 @@ namespace ProgressiveSample
                     coreShards = econ.CoreShards,
                     totalItemsShredded = econ.TotalItemsShredded,
                     siloAmounts = new double[ResourceCatalog.ResourceCount],
+                    backpack = PlayerSuck.LocalInstance ? PlayerSuck.LocalInstance.CaptureBackpack() : _deferredBackpack,
+                    incomingDepotUnits = new double[ResourceCatalog.ResourceCount],
                     prestigeCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.PrestigeCount : 0,
                     coreAscensionCount = PrestigeManager.Instance != null ? PrestigeManager.Instance.CoreAscensionCount : 0,
                     totalAlloysCrafted = AlloyRefineryController.Instance != null ? AlloyRefineryController.Instance.TotalAlloysCrafted : 0,
@@ -461,6 +551,7 @@ namespace ProgressiveSample
 
                 var relays = FieldRelayManager.Instance;
                 relays.CollectSavedPositions(data.fieldRelays);
+                data.relayConstruction = relays.CaptureConstruction();
                 data.quarryRelayBuilt = relays.QuarryRelayBuilt;
                 Vector3 quarryPosition = relays.QuarryRelayPosition;
                 data.quarryRelayPosition = new SavedVector3 { x = quarryPosition.x, y = quarryPosition.y, z = quarryPosition.z };
@@ -471,6 +562,11 @@ namespace ProgressiveSample
 
                 for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     data.siloAmounts[i] = econ.GetSiloAmount((ResourceType)i);
+                if (_deferredDeliveries != null)
+                    Array.Copy(_deferredDeliveries, data.incomingDepotUnits, Math.Min(_deferredDeliveries.Length, ResourceCatalog.ResourceCount));
+                var depot = FindAnyObjectByType<Base>();
+                data.incomingQuarryDeliveries.AddRange(_deferredQuarryDeliveries);
+                if (depot) depot.CollectIncomingUnits(data.incomingDepotUnits, data.incomingQuarryDeliveries);
 
                 if (ResearchManager.Instance != null)
                 {
@@ -499,7 +595,7 @@ namespace ProgressiveSample
                     data.upgradeLevels.AddRange(_lastKnownUpgradeLevels);
                 }
 
-                WriteSaveFile(SaveFilePath, JsonUtility.ToJson(data, true));
+                WriteSaveFile(SaveFilePath, JsonUtility.ToJson(data, (data.backpack?.order?.Length ?? 0) < 1000));
             }
             catch (Exception ex)
             {
@@ -550,6 +646,7 @@ namespace ProgressiveSample
 
             _lastKnownUpgradeLevels.Clear();
             _lastKnownResearchLevels.Clear();
+            ClearDeferredCargo();
             _pendingOfflineCredits = BigDouble.Zero;
             _pendingOfflineSeconds = 0.0;
 
@@ -594,6 +691,7 @@ namespace ProgressiveSample
 
             if (FieldRelayManager.Instance != null)
             {
+                FieldRelayManager.Instance.ClearConstruction();
                 FieldRelayManager.Instance.ResetAllRelays();
                 FieldRelayManager.Instance.RestoreQuarryRelay(false, Vector3.zero);
             }

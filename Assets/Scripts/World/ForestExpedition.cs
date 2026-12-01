@@ -29,14 +29,16 @@ namespace ProgressiveSample
     public sealed class ForestExpedition : MonoBehaviour
     {
         public static ForestExpedition Instance { get; private set; }
-        public const int RepairFuel = 470;
+        public const int RepairFuel = 760;
+        public const int DroneRepairCredits = 1600;
         public const int LoggingCampCost = 600;
         public const int LoggingLoadsRequired = 12;
         public const float ResinRadius = 28f;
-        private const int SignalCredits = 200;
+        internal const int SignalCredits = 200;
         private const float BaseRadius = 7f;
         private const float ColossusRegrowth = 15f;
-        private static readonly int[] LaserFuel = { 1150, 2400, 10000 };
+        public const int ColossusCharge = 21000;
+        private static readonly int[] LaserFuel = { 1150, 2400, ColossusCharge };
         private static readonly int[] ResinReserves = { 150, 420, 1120 };
         private static readonly int[] BarkHealth = { 230, 420, 1400 };
         private static readonly Vector3[] RootOffsets = { new(-81f, 0f, 76f), new(104f, 0f, 91f) };
@@ -73,9 +75,10 @@ namespace ProgressiveSample
             ForestStage.Repaired => ColossusPosition,
             _ => _center
         };
-        public int BiomassProcessed => EconomyManager.Instance != null ? EconomyManager.Instance.TotalItemsShredded.ToIntSafe() : 0;
+        public int BiomassProcessed => EconomyManager.Instance != null ? EconomyManager.Instance.TotalItemsShredded.Floor().ToIntSafe() : 0;
         public int ResinCollected => _state.resinCollected;
         public int ResinCapacity => Stage == ForestStage.Repaired ? ResinReserves[_state.severedRoots] : 0;
+        private int ResinForStrongCuts => AtTrunk ? 160 : SeveredRoots == 1 ? 72 : 32;
         public bool CanCollectResin => Stage == ForestStage.Repaired && NeedsBiomass && ResinCollected < ResinCapacity;
         public int LaserCharge => (int)Math.Min(int.MaxValue, (long)BiomassProcessed + ResinCollected);
         public int BiomassNeeded => Stage switch
@@ -88,70 +91,142 @@ namespace ProgressiveSample
         private int MaxHealth => Stage == ForestStage.Wreck ? 90 : BarkHealth[_state.severedRoots];
         public float TargetHealth => Mathf.Max(0, MaxHealth - _state.targetDamage);
 
+        internal static string RootName(int index) => index == 0 ? "Rădăcina dinspre apus" : "Rădăcina dinspre răsărit";
+
         public bool TryGetObjectivePosition(out Vector3 position)
         {
-            position = ObjectivePosition;
-            if (CampAvailable && !CopperUnlocked && !LoggingCampBuilt)
-            {
-                position = LoggingCampPosition;
-                return true;
-            }
-            return Stage != ForestStage.Gather && !CopperUnlocked && (Stage != ForestStage.AtBase || !NeedsBiomass);
+            position = default;
+            var player = PlayerSuck.LocalInstance;
+            var economy = EconomyManager.Instance;
+            if (CopperUnlocked || !player || !economy) return false;
+            var mission = ReadMission(player, economy);
+            position = mission.Position;
+            return mission.HasTarget;
         }
 
-        public string ObjectiveText
+        public string ObjectiveText => !CopperUnlocked && PlayerSuck.LocalInstance && EconomyManager.Instance
+            ? ReadMission(PlayerSuck.LocalInstance, EconomyManager.Instance).Summary : "";
+
+        internal MissionObjective ReadMission(PlayerSuck player, EconomyManager economy)
         {
-            get
+            const string mill = "Tocătorul din poiană";
+            if (Stage == ForestStage.Gather || (Stage == ForestStage.AtBase && NeedsBiomass))
             {
-                if (CopperUnlocked) return string.Empty;
-                int progress = Stage == ForestStage.Repaired ? LaserCharge : BiomassProcessed;
-                string fuel = $"{progress}/{BiomassNeeded}";
-                switch (Stage)
+                bool repair = Stage == ForestStage.AtBase;
+                string charge = repair ? $"{BiomassProcessed}/{RepairFuel} biomasă" :
+                    $"{Mathf.Min(economy.TotalCreditsAllTime.Floor().ToIntSafe(), SignalCredits)}/{SignalCredits} Cr câștigate";
+                string story = repair ? "Șasiul a ajuns acasă, dar bateria e rece. Tocătorul transformă lemnul în energia de care are nevoie." :
+                    "Ai găsit un tocător rece și o antenă care încă mai pâlpâie. Prima încărcătură de lemn va ajuta atelierul să prindă semnalul.";
+                if (repair && economy.GetSiloAmount(ResourceType.Wood) >= RepairFuel - BiomassProcessed)
+                    return new MissionObjective(1, "O baterie pentru dronă", story,
+                        "Lemnul e în siloz. Tocătorul încarcă bateria dronei.", mill, _center, charge);
+                bool unload = ShouldDeliverWood(player, repair ? RepairFuel - BiomassProcessed : int.MaxValue);
+                Vector3 tree = unload ? _center : FindTimber(player.transform.position);
+                return new MissionObjective(1, repair ? "O baterie pentru dronă" : "Primul semnal", story,
+                    unload ? "Apropie-te de tocător pentru a descărca. [H] te aduce acasă." :
+                    "Taie un copac cu [Spațiu] și aspiră lemnul cu clic dreapta.",
+                    unload ? mill : _markedTree ? "Copac de tăiat" : "Liziera poienii", tree, charge);
+            }
+            if (Stage == ForestStage.Wreck)
+                return new MissionObjective(1, "O voce sub scoarță",
+                    "Antena a prins semnalul unei drone căzute. Lumina ei se mai vede printre crengile unui trunchi din nord-est.",
+                    "Lovește cu [Spațiu] trunchiul de peste dronă.", "Epava dronei", WreckPosition,
+                    $"Trunchi · {Mathf.CeilToInt(TargetHealth)}/{MaxHealth} PV");
+            if (Stage == ForestStage.Carrying)
+                return new MissionObjective(1, "Cu drona acasă",
+                    "Rotorul e rupt, dar lampa încă răspunde. Șasiul e prins acum de rucsacul tău.",
+                    "Du șasiul lângă tocător. Poți reveni cu [H].", mill, _center);
+            if (Stage == ForestStage.AtBase)
+            {
+                int price = InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades)
+                    ? upgrades.GetDefinition(UpgradeType.DroneCount).GetCost(0) : DroneRepairCredits;
+                bool needsCredits = economy.Credits < price;
+                bool needsWood = needsCredits && player.currentCapacity == 0;
+                string action = needsCredits
+                    ? (needsWood ? "Taie lemn pentru rotor și adu-l la tocător." : "Descarcă lemnul la tocător ca să plătești rotorul.")
+                    : "Lângă tocător, deschide [B] → Automatizare și repară drona.";
+                return new MissionObjective(1, "Primul zbor",
+                    "Bateria ține. Mai trebuie un rotor ca drona să se ridice și să vadă ce ține închisă cariera.",
+                    action, needsWood ? "Lemn pentru rotor" : "Atelierul dronei", needsWood ? FindTimber(player.transform.position) : _center,
+                    needsCredits ? $"{economy.Credits.Format()} / {price} Cr" : $"{price} Cr");
+            }
+
+            string landmark = AtTrunk ? "Arborele-Colos" : RootName(SeveredRoots);
+            if (AtTrunk && TargetHealth <= 0f)
+            {
+                string charge = $"Laser · {Mathf.Min(LaserCharge, ColossusCharge)}/{ColossusCharge}";
+                if (!NeedsBiomass)
+                    return new MissionObjective(1, "Ultima tăietură", "Laserul e încărcat. În mijlocul trunchiului se vede sămânța care ține cariera închisă.",
+                        "Lovește inima expusă cu [Spațiu].", landmark, ObjectivePosition, charge);
+                int missing = ColossusCharge - LaserCharge;
+                bool stocked = economy.GetSiloAmount(ResourceType.Wood) >= missing;
+                bool unload = ShouldDeliverWood(player, missing);
+                return new MissionObjective(1, "Energie pentru ultima tăietură",
+                    CanCollectResin ? "Inima a rămas descoperită. Poți tăia copacii din jurul Colosului pentru rășină cât tocătorul macină lemnul din poiană. Ambele încarcă laserul." :
+                    "Inima a rămas descoperită. Ai strâns rășina de aici. Du lemnul la tocător ca să încarci laserul pentru ultima lovitură.",
+                    stocked ? "Ai destul lemn în siloz. Mergi la Colos cât se încarcă laserul." :
+                        unload ? "Du lemnul la tocător cu [H]." : "Taie și aspiră lemn pentru tocător.",
+                    stocked ? landmark : unload ? mill : "Lemn pentru laser",
+                    stocked ? ObjectivePosition : unload ? _center : FindTimber(player.transform.position), charge);
+            }
+            string origin = AtTrunk ? "Rădăcinile au cedat. În scoarța Colosului a rămas o sămânță. O poți păstra în poiană când eliberezi drumul către cupru." :
+                SeveredRoots == 0 ? "De sus, drona a văzut ce blochează cariera. Prima rădăcină a Colosului iese din pământ la nord-vest de atelier. O recunoști după fisura de chihlimbar." :
+                "Prima rădăcină s-a desprins. Cealaltă ține încă trunchiul peste drum, la nord-est de atelier. Caută aceeași fisură aurie.";
+            string instruction = AtTrunk ? "Lovește inima Colosului cu [Spațiu]." :
+                SeveredRoots == 0 ? "Lovește fisura aurie la nord-vest de atelier [Spațiu]." :
+                "Lovește fisura aurie la nord-est de atelier [Spațiu].";
+            string boost = NeedsBiomass && ResinCollected < ResinForStrongCuts
+                ? " Poți lovi deja. Fiecare copac tăiat în jurul fisurii îți întărește lovitura cu rășină."
+                : "";
+            string health = $"{(AtTrunk ? "Colos" : "Rădăcină")} · {Mathf.CeilToInt(TargetHealth)}/{MaxHealth} PV";
+            string progress = health;
+            if (AtTrunk) progress += $"\nLaser · {Mathf.Min(LaserCharge, ColossusCharge)}/{ColossusCharge}";
+            else if (NeedsBiomass)
+                progress += $"\nBonus de rășină · {Mathf.Min(ResinCollected, ResinForStrongCuts)}/{ResinForStrongCuts}";
+            return new MissionObjective(1, AtTrunk ? "Sămânța Colosului" : landmark, origin + boost,
+                instruction, landmark, ObjectivePosition, progress, health);
+        }
+
+        private BaseMineable _markedTree;
+        private bool ShouldDeliverWood(PlayerSuck player, int needed)
+        {
+            double wood = player.GetCarriedUnits(ResourceType.Wood);
+            return wood > 0 && (wood >= needed || player.currentCapacity >= player.maxCapacity * .85f ||
+                FlatDistance(player.transform.position, _center) <= BaseRadius);
+        }
+
+        private Vector3 FindTimber(Vector3 from)
+        {
+            _markedTree = FieldWork.FindDeposit(BiomeRingCatalog.GetByIndex(0), from);
+            return _markedTree ? _markedTree.transform.position : _center + Vector3.forward * 23f;
+        }
+
+        internal bool TryGetLoggingMission(out MissionObjective mission)
+        {
+            mission = default;
+            if (!CampAvailable || CampCommissioned) return false;
+            bool needsDrone = !LoggingCampBuilt && PlayerUpgrades.DroneCount < 2;
+            string action = "Dronele duc lemnul la tocător. Poți continua expediția.";
+            string progress = $"{LoggingLoads}/{LoggingLoadsRequired} transporturi";
+            if (!LoggingCampBuilt)
+            {
+                var price = new BigDouble(LoggingCampCost);
+                if (needsDrone)
                 {
-                    case ForestStage.Gather:
-                        int cr = EconomyManager.Instance != null ? EconomyManager.Instance.TotalCreditsAllTime.ToIntSafe() : 0;
-                        return $"Semnal slab · {Mathf.Min(cr, SignalCredits)}/{SignalCredits} Cr câștigate\nMergi cu WASD spre un copac. [Spațiu] lovește în față. Ține clic dreapta și du lemnul la tocător.";
-                    case ForestStage.Wreck:
-                        return $"Semnalul epavei · {Bearing()}\nSparge trunchiul prin dash · {Mathf.CeilToInt(TargetHealth)}/{MaxHealth} PV";
-                    case ForestStage.Carrying:
-                        return $"Șasiu recuperat · Baza {Bearing()}\nDu-l la tocător pentru reparație.";
-                    case ForestStage.AtBase:
-                        if (NeedsBiomass) return $"Motorul dronei · Biomasă procesată {fuel}\nAlimentează tocătorul. [B] Atelier: turație.";
-                        if (!CanRepairDrone) return $"Motor încărcat · Baza {Bearing()}\nÎntoarce-te la atelier cu 120 Cr.";
-                        return "Șasiu pregătit · Reparație 120 Cr\n[B] Magazin → [4] Automatizare → [1] Repară.";
-                    default:
-                        if (CampAvailable && !LoggingCampBuilt)
-                        {
-                            int drones = PlayerUpgrades.DroneCount;
-                            string equipment = drones < 2 ? "[B] → [4] → [1] Cumpără a doua dronă." :
-                                $"La marcaj, [T] construiește utilajul ({LoggingCampCost} Cr).";
-                            return $"Exploatare forestieră · {Bearing(LoggingCampPosition)}\n{equipment}\nFierăstrăul taie, două drone transportă lemnul.";
-                        }
-                        if (AtTrunk && LoggingCampBuilt && !CampCommissioned && !NeedsBiomass)
-                            return $"Exploatare în probe · {LoggingLoads}/{LoggingLoadsRequired} transporturi\nDronele livrează la tocător. Între timp, slăbește scoarța Colosului.";
-                        string target = AtTrunk ? "Colosul" : $"Rădăcina {_state.severedRoots + 1}/2";
-                        if (NeedsBiomass)
-                        {
-                            string task = TargetHealth <= 1f ? "Scoarță deschisă" : $"Dash în scoarță · {Mathf.CeilToInt(TargetHealth)} PV";
-                            string reserve = $"Rășină {ResinCollected}/{ResinCapacity}";
-                            string goal = $"{target} · {Bearing()} · Laser {fuel}";
-                            if (CanCollectResin)
-                                return $"{goal}\n{reserve} · Taie copaci la cel mult {ResinRadius:0} m de țintă.\n{task}";
-                            return $"{goal}\n{reserve} · Rezerva epuizată\n{task}. [H] La tocător · [F] Overclock.";
-                        }
-                        string detail = AtTrunk ? "Dash · Regen. 15 PV/s" : "Dash în fisură";
-                        return $"{target} · {Bearing()}\n{detail} · {Mathf.CeilToInt(TargetHealth)}/{MaxHealth} PV";
+                    if (!InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades)) return false;
+                    price = upgrades.GetDefinition(UpgradeType.DroneCount).GetCostBig(PlayerUpgrades.DroneCount);
                 }
+                var credits = EconomyManager.Instance ? EconomyManager.Instance.Credits : BigDouble.Zero;
+                bool affordable = credits >= price;
+                action = needsDrone ? affordable ? "Cumpără a doua dronă în [B] → Automatizare." : "Strânge credite pentru a doua dronă." :
+                    affordable ? "Lângă gater, apasă [T] pentru a-l construi." : "Strânge credite pentru construcția gaterului.";
+                var available = affordable ? price : credits.Floor();
+                progress = $"{(needsDrone ? "Dronă" : "Gater")} · {ExpeditionJournal.CreditAmount(available)}/{ExpeditionJournal.CreditAmount(price)} Cr";
             }
-        }
-
-        private string Bearing() => Bearing(ObjectivePosition);
-        private string Bearing(Vector3 destination)
-        {
-            if (PlayerSuck.LocalInstance == null) return string.Empty;
-            Vector3 player = PlayerSuck.LocalInstance.transform.position;
-            float distance = FlatDistance(player, destination);
-            return distance < 2f ? "Aici" : $"{BiomeRingCatalog.GetCardinalDirectionRO(player, destination)} {Mathf.RoundToInt(distance)} m";
+            mission = new MissionObjective(1, "Gaterul din poiană",
+                "Pe locul vechiului gater mai sunt două șine. Cu o pereche de drone, aici se poate tăia și căra lemn cât timp explorezi.",
+                action, "Gaterul", LoggingCampPosition, progress);
+            return true;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -185,11 +260,11 @@ namespace ProgressiveSample
             var player = PlayerSuck.LocalInstance;
             if (player == null || EconomyManager.Instance == null) return;
             if (!LoggingCampBuilt && CampAvailable && Keyboard.current != null && Keyboard.current.tKey.wasPressedThisFrame &&
-                !(SettingsModalUI.Instance != null && SettingsModalUI.Instance.IsOpen) &&
-                !(ResearchAndPrestigeUI.Instance != null && ResearchAndPrestigeUI.Instance.IsOpen) &&
-                !(InstanceHandler.TryGetInstance(out UpgradeShopView shop) && shop.IsOpen))
+                !WorkshopUI.MenuOpen)
                 TryBuildLoggingCamp(player.transform.position);
             if (CopperUnlocked) return;
+            _landmarks?.Animate(Stage, SeveredRoots, Mathf.Clamp01(_state.targetDamage / MaxHealth),
+                !NeedsBiomass, player.transform.position);
             _state.activeSeconds += Time.deltaTime;
 
             if (Stage == ForestStage.Gather && EconomyManager.Instance.TotalCreditsAllTime >= SignalCredits)
@@ -272,26 +347,29 @@ namespace ProgressiveSample
             if (dash == null || PlayerSuck.LocalInstance == null || dash.gameObject != PlayerSuck.LocalInstance.gameObject) return;
             bool atWreck = Stage == ForestStage.Wreck && landmark == -1;
             if (!atWreck && (Stage != ForestStage.Repaired || landmark != _state.severedRoots)) return;
+            if (!atWreck && AtTrunk && TargetHealth <= 0f && NeedsBiomass) return;
 
             Vector3 pos = ObjectivePosition + Vector3.up;
             float previousDamage = _state.targetDamage;
-            if (!atWreck && (NeedsBiomass || (AtTrunk && !CampCommissioned)))
-            {
-                _state.targetDamage = Mathf.Min(MaxHealth - 1f, previousDamage + dash.damage);
-                _state.preparedDamage = _state.targetDamage;
-                if (previousDamage == _state.targetDamage) return;
-            }
-            else
-                _state.targetDamage += dash.damage;
+            // Even the regenerating trunk keeps the mechanical part of each cut.
+            float resinStrength = Mathf.Clamp01((float)ResinCollected / ResinForStrongCuts);
+            float mechanicalCut = dash.damage * Mathf.Lerp(.32f, .72f, resinStrength);
+            _state.targetDamage += !atWreck && NeedsBiomass ? mechanicalCut : dash.damage;
+            if (!atWreck) _state.preparedDamage += mechanicalCut;
 
             WorldVfxManager.SpawnHitBurst(pos, ResourceType.Wood);
             ProceduralAudioBank.PlayMaterialHit(ResourceType.Wood);
             if (TargetHealth > 0)
             {
-                string text = TargetHealth <= 1f && NeedsBiomass
-                    ? (AtTrunk && !CampCommissioned ? "Pune exploatarea forestieră în funcțiune" : "Scoarță deschisă · Încarcă laserul")
-                    : $"-{Mathf.CeilToInt(_state.targetDamage - previousDamage)}";
+                string text = $"-{Mathf.CeilToInt(_state.targetDamage - previousDamage)}";
                 FloatingTextManager.Spawn(pos, text, Color.white, 0.9f);
+                return;
+            }
+            if (!atWreck && AtTrunk && NeedsBiomass)
+            {
+                _state.targetDamage = _state.preparedDamage = MaxHealth;
+                FloatingTextManager.Spawn(pos, "Inima e expusă · Încarcă laserul la tocător", Color.cyan);
+                SaveManager.Instance?.SaveGame();
                 return;
             }
             WorldVfxManager.SpawnShatterBurst(pos, ResourceType.Wood, true);
@@ -307,7 +385,8 @@ namespace ProgressiveSample
                 _state.targetDamage = 0;
                 _state.preparedDamage = 0;
                 RefreshLandmarks();
-                FloatingTextManager.Spawn(pos, "Rădăcină tăiată · Atelier extins", Color.green);
+                FloatingTextManager.Spawn(pos, SeveredRoots == 1 ? "Fisura s-a deschis · Drona vede rădăcina dinspre răsărit" :
+                    "Ambele rădăcini au cedat · Drumul duce la Colos", Color.green);
                 SaveManager.Instance?.SaveGame();
                 return;
             }
@@ -317,7 +396,7 @@ namespace ProgressiveSample
             _state.preparedDamage = 0;
             if (InstanceHandler.TryGetInstance(out PlayerUpgrades upgrades)) upgrades.UnlockCopper();
             RefreshLandmarks();
-            string message = "Drum deschis spre cupru!\nFierăstrăul și cele două drone rămân la lemn.";
+            string message = "Drumul spre cupru e liber.\nSămânța Colosului a ajuns în poiană.";
             FloatingTextManager.Spawn(pos, message, new Color(1f, .65f, .22f), 1.5f, 3.5f);
             ProceduralAudioBank.PlayContractComplete();
             Debug.Log($"[ForestExpedition] Colos doborât: {CopperSeconds:F1} s.");
@@ -354,7 +433,8 @@ namespace ProgressiveSample
             _state.loggingLoads = _state.loggingCampBuilt ? Mathf.Clamp(_state.loggingLoads, 0, LoggingLoadsRequired) : 0;
             _state.loggingTimber = LoggingCampBuilt && double.IsFinite(_state.loggingTimber) ? Math.Max(0, _state.loggingTimber) : 0;
             _state.loggingSawProgress = LoggingCampBuilt && float.IsFinite(_state.loggingSawProgress) ? Mathf.Max(0, _state.loggingSawProgress) : 0;
-            _state.targetDamage = Mathf.Clamp(_state.targetDamage, 0, MaxHealth - 1);
+            _state.targetDamage = Mathf.Clamp(_state.targetDamage, 0,
+                Stage == ForestStage.Repaired && AtTrunk ? MaxHealth : MaxHealth - 1);
             _state.preparedDamage = Mathf.Clamp(_state.preparedDamage, 0, _state.targetDamage);
             _resinPopupAmount = 0;
             RefreshLandmarks();

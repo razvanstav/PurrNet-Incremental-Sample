@@ -105,34 +105,26 @@ namespace ProgressiveSample
                 _mainCam = Camera.main;
 
             if (_mainCam == null) return;
-            Quaternion camRot = _mainCam.transform.rotation;
             var player = PlayerSuck.LocalInstance;
-
+            bool showSigns = player && !WorkshopUI.MenuOpen;
+            Vector3 position = player ? player.transform.position : default;
             for (int g = 0; g < _beaconGroups.Count; g++)
-            {
-                var signs = _beaconGroups[g].Signs;
-                for (int s = 0; s < signs.Count; s++)
-                {
-                    Transform sign = signs[s];
-                    if (sign == null) continue;
-                    if (_mineralTerrain != null && player != null)
-                    {
-                        Vector3 offset = player.transform.position - sign.position;
-                        bool inRange = offset.x * offset.x + offset.z * offset.z < 14f * 14f;
-                        if (sign.gameObject.activeSelf != inRange) sign.gameObject.SetActive(inRange);
-                        if (!inRange) continue;
-                    }
-                    sign.rotation = camRot;
-                }
-            }
-
-            for (int s = 0; s < _staticSigns.Count; s++)
-            {
-                if (_staticSigns[s] != null)
-                    _staticSigns[s].rotation = camRot;
-            }
+                UpdateSigns(_beaconGroups[g].Signs, position, showSigns, _mainCam.transform.rotation);
+            UpdateSigns(_staticSigns, position, showSigns, _mainCam.transform.rotation);
 
             UpdateBiomeAtmosphere();
+        }
+
+        private static void UpdateSigns(List<Transform> signs, Vector3 playerPosition, bool show, Quaternion rotation)
+        {
+            foreach (Transform sign in signs)
+            {
+                if (!sign) continue;
+                Vector3 offset = sign.position - playerPosition;
+                bool nearby = show && offset.x * offset.x + offset.z * offset.z < 14f * 14f;
+                if (sign.gameObject.activeSelf != nearby) sign.gameObject.SetActive(nearby);
+                if (nearby) sign.rotation = rotation;
+            }
         }
 
         private void UpdateBiomeAtmosphere()
@@ -176,10 +168,7 @@ namespace ProgressiveSample
             root.SetParent(transform, false);
             root.position = _centerPos;
 
-            TMP_FontAsset font = null;
-            var anyTmp = FindFirstObjectByType<TMP_Text>();
-            if (anyTmp != null && anyTmp.font != null)
-                font = anyTmp.font;
+            TMP_FontAsset font = WorkshopUI.BodyFont;
 
             var pylonBodyMat = MaterialPalette.Get(new Color(0.18f, 0.21f, 0.27f), 0.50f, 0.60f);
 
@@ -193,8 +182,8 @@ namespace ProgressiveSample
                 BuildIndustrialBasePad(root);
 
             // Subtle depth milestones inside the massive Ring 1 Wood Forest (55m & 110m)
-            BuildForestDepthMilestone(root, font, pylonBodyMat, 55f, "CODRUL ADÂNC (55m)", "Randament x1.4+  •  Mega-Copaci", new Color(0.28f, 0.78f, 0.36f));
-            BuildForestDepthMilestone(root, font, pylonBodyMat, 110f, "PĂDUREA SECULARĂ (110m)", "Randament x2.0+  •  Copaci Uriași", new Color(0.48f, 0.92f, 0.32f));
+            BuildForestDepthMilestone(root, font, pylonBodyMat, 55f, "Codrul adânc", "Lemn ×1,4+", WorkshopUI.Mint);
+            BuildForestDepthMilestone(root, font, pylonBodyMat, 110f, "Pădurea seculară", "Lemn ×2+", WorkshopUI.Honey);
 
             // The outer biomes share world-space texture coordinates at their boundaries.
             for (int i = 1; i < BiomeRingCatalog.RingCount; i++)
@@ -269,18 +258,23 @@ namespace ProgressiveSample
                     pylonRoot.SetParent(root, false);
                     pylonRoot.localPosition = pylonPos;
 
-                    var pillar = CreateMeshChild("Pillar", pylonRoot, ProceduralMeshKit.GetPylonMesh(), pylonBodyMat);
-                    pillar.localScale = new Vector3(1.35f, 1.55f, 1.35f);
-                    var beaconCrystal = CreateMeshChild("BeaconCrystal", pylonRoot, ProceduralMeshKit.GetCrystalMesh(), crystalMat);
-                    beaconCrystal.localPosition = new Vector3(0f, 3.6f, 0f);
-                    beaconCrystal.localScale = new Vector3(1.55f, 2.0f, 1.55f);
-                    if (mineralTerrain) pylonRoot.localScale = Vector3.one * .71f;
+                    if (mineralTerrain)
+                        OreDepositArt.AttachSurveyPost(pylonRoot, ring.ResourceType, crystalMat);
+                    else
+                    {
+                        var pillar = CreateMeshChild("Pillar", pylonRoot, ProceduralMeshKit.GetPylonMesh(), pylonBodyMat);
+                        pillar.localScale = new Vector3(1.35f, 1.55f, 1.35f);
+                        var beaconCrystal = CreateMeshChild("BeaconCrystal", pylonRoot, ProceduralMeshKit.GetCrystalMesh(), crystalMat);
+                        beaconCrystal.localPosition = new Vector3(0f, 3.6f, 0f);
+                        beaconCrystal.localScale = new Vector3(1.55f, 2.0f, 1.55f);
+                    }
 
                     if (p % signStride == 0)
                     {
                         var signGo = new GameObject("FrontierSign");
                         signGo.transform.SetParent(pylonRoot, false);
-                        signGo.transform.localPosition = mineralTerrain ? new Vector3(0f, .8f, -2.35f) : new Vector3(0f, 6.2f, 0f);
+                        signGo.transform.localPosition = mineralTerrain ? new Vector3(0f, .57f, -1.67f) : new Vector3(0f, 6.2f, 0f);
+                        if (mineralTerrain) signGo.transform.localScale = Vector3.one * .71f;
                         var tmp = signGo.AddComponent<TextMeshPro>();
                         if (font != null) tmp.font = font;
                         tmp.alignment = TextAlignmentOptions.Center;
@@ -299,12 +293,12 @@ namespace ProgressiveSample
                         string resource = ring.ResourceType == ResourceType.Crystal ?
                             $"{EconomyManager.CrystalPerCapacitor} cristale / condensator" :
                             $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)";
-                        tmp.text = $"<color=#{hex}>INELUL {ring.RingNumber}: {ring.BiomeNameRO.ToUpperInvariant()}</color>\n" +
+                        tmp.text = $"<color=#{hex}>{ring.BiomeNameRO} · {ring.RingNumber}</color>\n" +
                                    $"<size=78%>{resource}  •  {entry}</size>";
                         if (mineralTerrain)
                         {
                             tmp.fontSize = 3.4f;
-                            tmp.text = $"<color=#{hex}>{res.ShortNameRO.ToUpperInvariant()} · INEL {ring.RingNumber}</color>\n<size=85%>{entry}</size>";
+                            tmp.text = $"<color=#{hex}>{res.ShortNameRO} · Inel {ring.RingNumber}</color>\n<size=85%>{entry}</size>";
                         }
                         group.Signs.Add(signGo.transform);
                     }
@@ -364,11 +358,16 @@ namespace ProgressiveSample
                 marker.SetParent(root, false);
                 marker.localPosition = new Vector3(Mathf.Cos(angleRad) * radius, 0f, Mathf.Sin(angleRad) * radius);
 
-                var post = CreateMeshChild("Post", marker, ProceduralMeshKit.GetPylonMesh(), pylonBodyMat);
-                post.localScale = new Vector3(0.75f, 0.85f, 0.75f);
-                var gem = CreateMeshChild("Gem", marker, ProceduralMeshKit.GetCrystalMesh(), capMat);
-                gem.localPosition = new Vector3(0f, 1.95f, 0f);
-                gem.localScale = new Vector3(0.75f, 0.95f, 0.75f);
+                if (detailed)
+                    OreDepositArt.AttachSurveyPost(marker, ResourceType.Wood, capMat, radius >= 100f);
+                else
+                {
+                    var post = CreateMeshChild("Post", marker, ProceduralMeshKit.GetPylonMesh(), pylonBodyMat);
+                    post.localScale = new Vector3(0.75f, 0.85f, 0.75f);
+                    var gem = CreateMeshChild("Gem", marker, ProceduralMeshKit.GetCrystalMesh(), capMat);
+                    gem.localPosition = new Vector3(0f, 1.95f, 0f);
+                    gem.localScale = new Vector3(0.75f, 0.95f, 0.75f);
+                }
 
                 var signGo = new GameObject("MilestoneSign");
                 signGo.transform.SetParent(marker, false);

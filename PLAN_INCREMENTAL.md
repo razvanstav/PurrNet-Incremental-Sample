@@ -4,9 +4,9 @@ Pentru stadiul jucabil, comenzile, timpii verificați și ordinea următoarelor 
 
 ---
 
-## Durata campaniei și deciziile deschise
+## Ipotezele primului prototip
 
-**Ținta este prima victorie după 4–5 ore de joc activ cumulat**, pe o salvare nouă, cu posibilitatea de a continua în altă sesiune. Pentru primul prototip folosim 4 h 30 min ca reper. Timpul petrecut cu jocul închis poate aduce materiale sau credite. Explorarea, gardienii și ultima livrare cer intervenția jucătorului. Duratele propuse mai jos se vor verifica prin partide complete.
+Primul prototip pornea de la o estimare de patru până la cinci ore. Am retras pragurile de durată pentru campanie și pentru trecerea la cupru. În versiunea jucabilă ne interesează ce alegi să recoltezi, ce merită automatizat și ce poți explora cât lucrează atelierul. Intervalele din acest document păstrează istoricul prototipului.
 
 1. **Trecerea dintre Acte (Gardianul de la granița inelului):** Preferăm un **Colos recoltabil cu regenerare de HP** (*DPS Check* incremental pur, fără să omoare jucătorul) sau un **Boss activ** care aruncă și unde de șoc / pericole de evitat?
 2. **Aliajele din Rafinărie:** Devin **resurse stocabile de crafting** (cerute împreună cu `Cr` pentru Drone avansate, Relee Laser și Portaluri Warp), sau păstrăm **o singură monedă (`Cr`)** pentru un ritm mai simplu și mai arcade?
@@ -175,7 +175,7 @@ Laserul Colosului cere acum 10.000 de unități de biomasă procesată și răș
 4. Lângă releu poți investi bobine în capacitatea forjei cu `J`. Primul nivel costă 40 de bobine și permite două bobine pe ciclu. Al doilea costă 160 și permite trei. Creditele produse de drona din pădure îți plătesc îmbunătățirile de impact și de randament din magazinul `B`.
 5. Cu cele două livrări încheiate și 1.050 de bobine în stoc, lovește Monolitul cu un dash pentru a le monta. Următoarele lovituri desprind înfășurările și sparg miezul. Avaria persistă la salvare. Dincolo de Monolit poți sparge primul zăcământ de aur.
 
-Prețurile în credite pentru impact, randament, rucsac și unda de șoc cresc după deschiderea cuprului, începând de la nivelurile deținute 8, 5, 5 și respectiv 3. Prima treaptă din noua grilă costă de trei ori prețul de bază al acelui nivel. Suplimentul de preț crește cu 18% pe nivel timp de zece niveluri. La impact, de exemplu, trecerea de la nivelul 8 la 9 costă 474 Cr, iar următoarea costă 772 Cr. Grila continuă după aur.
+După deschiderea cuprului se aplică un supliment de preț la Impact de la rangul 8, la Randament de la rangul 5 și la Undă de șoc de la rangul 3. Prima treaptă peste prag costă de trei ori prețul obișnuit. Factorul crește cu 18% pe nivel timp de zece niveluri. La Impact, trecerea de la rangul 8 la 9 costă 6.497 Cr, iar următoarea costă 11.883 Cr. Grila continuă după aur.
 
 Înainte de adăugarea exploatării forestiere, testul pornea după Colos, cu o dronă, impact 8, randament 4, forjă fără cercetare și stoc gol. Pe traseul automat, în Unity, se folosesc comenzile de joc pentru săpat, aspirat, mutarea releului și cumpărături. Pe prima hartă, releul a intrat în funcțiune la 1:03, primul modul la 4:07, prima galerie la 8:22, al doilea modul la 9:35 și galeria adâncă la 20:50. Primul aur a căzut la **31:33**. A existat o singură întoarcere la bază, cu primul transport de 24 Cu. În carieră au fost cumpărate 11 niveluri din magazin. Forja a avut tot minereul necesar ultimelor bobine timp de 4:26, perioadă în care livrările suplimentare au continuat să îi accelereze ciclul.
 
@@ -246,7 +246,7 @@ Transformăm Franciza (`AC`) dintr-un bonus plat de `+10%` într-un **Arbore Ram
 
 ## 5. Rebalansarea Matematică (Cum reparăm curba de progresie)
 
-Reperele de mai jos sunt minute de joc activ cumulate pe aceeași salvare, inclusiv după Franciză sau Ascensiune. În primul prototip testăm pădurea până la cupru. În partide cu jucători noi cronometrăm primul upgrade, zborul dronei și doborârea Colosului. Urmărim și porțiunile în care jucătorii repetă același drum fără să mai aibă o decizie de luat.
+Tabelul păstrează intervalele propuse pentru primul prototip. În probele actuale urmărim dacă jucătorul înțelege cum ajunge la prima dronă și la Colos și unde ajunge să repete același drum fără o alegere de făcut.
 
 | Inel | Valoare Resursă (Acum → **Propus**) | HP Nod Normal (Acum → **Propus**) | HP Gardian Frontieră (**Nou**) | Timp țintă & Rol în Progresie |
 |---|---|---|---|---|

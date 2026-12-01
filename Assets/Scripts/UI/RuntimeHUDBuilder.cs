@@ -6,37 +6,40 @@ using UnityEngine.UI;
 
 namespace ProgressiveSample
 {
-    /// <summary>
-    /// Counter-Strike 2 inspired compact Tactical HUD:
-    /// Sharp translucent dark-slate panels with colored accent strips, crisp numeric readouts,
-    /// zero text walls, [B]/[TAB] Buy Menu shortcut, Golden Meteor compass & Dash Combo badge.
-    /// </summary>
-    public class RuntimeHUDBuilder : MonoBehaviour
+    public partial class RuntimeHUDBuilder : MonoBehaviour
     {
         private TMP_FontAsset _font;
+        private GameObject _overlay;
         private TMP_Text _economyRateText;
         private TMP_Text _marketTickerText;
         private TMP_Text _marketBoardText;
+        private GameObject _controlsHelp;
         private TMP_Text _siloHeaderText;
+        private Button _coilLink;
         private TMP_Text _siloBreakdownText;
+        private ResourceType _fieldResource;
+        private RectTransform _stationRect;
+        private RectTransform _contractRect;
         private Image _siloFillImage;
         private TMP_Text _overclockHeaderText;
         private Image _heatFillImage;
-        private TMP_Text _compactLoadoutText;
         private TMP_Text _contractText;
-        private GameObject _forestObjectiveCard;
-        private TMP_Text _forestObjectiveTitle;
-        private TMP_Text _forestObjectiveText;
-        private float _copperSummaryUntil = -1f;
+        private GameObject _missionCard;
+        private TMP_Text _missionTitle, _missionAction, _missionProgress;
+        private RectTransform _landmarkTag;
+        private RectTransform[] _landmarkObstacles;
+        private TMP_Text _landmarkName;
+        private Camera _worldCamera;
+        private MissionObjective _currentMission;
         private TMP_Text _biomeHeaderText;
         private TMP_Text _biomeSubText;
+        private TMP_Text _playerLevelText;
         private GameObject _eventPill;
         private TMP_Text _eventPillText;
         private GameObject _toastBanner;
         private TMP_Text _toastBannerText;
         private float _toastBannerTimer;
         private float _telemetryRefreshTimer;
-        private int _lastPlayerRingNumber = -1;
 
         private void Start()
         {
@@ -49,8 +52,6 @@ namespace ProgressiveSample
                     ShowOfflineBanner(earned, secs);
             }
 
-            if (MarketManager.Instance != null)
-                MarketManager.Instance.OnMarketWaveChanged += HandleMarketWaveChanged;
             if (PrestigeManager.Instance != null)
             {
                 PrestigeManager.Instance.OnPrestigeCompleted += HandlePrestigeCompleted;
@@ -66,8 +67,6 @@ namespace ProgressiveSample
         {
             if (SaveManager.Instance != null)
                 SaveManager.Instance.OnOfflineProgressGranted -= ShowOfflineBanner;
-            if (MarketManager.Instance != null)
-                MarketManager.Instance.OnMarketWaveChanged -= HandleMarketWaveChanged;
             if (PrestigeManager.Instance != null)
             {
                 PrestigeManager.Instance.OnPrestigeCompleted -= HandlePrestigeCompleted;
@@ -81,13 +80,13 @@ namespace ProgressiveSample
 
         private void HandleContractCompleted(ContractInfo info)
         {
-            string jcPart = info.RewardJc > 0 ? $"  •  <color=#38BDF8>+{info.RewardJc} JC</color>" : "";
-            ShowToast($"<color=#56F08A>✓ MISIUNE COMPLETĂ:</color> {info.TitleRO}{jcPart}", 3.8f);
+            string jcPart = info.RewardJc > 0 ? $" · +{info.RewardJc} JC" : "";
+            ShowToast($"Contract încheiat · {info.TitleRO}{jcPart}", 3.8f);
         }
 
         private void HandleGoldenMeteorSpawned(Vector3 meteorPos)
         {
-            ShowToast("<color=#FFD166>★ METEORIT DE AUR</color> detectat! Urmează fasciculul auriu pentru JC bonus!", 4.2f);
+            ShowToast("Meteorit de aur · Urmează fasciculul auriu pentru jetoane.", 4.2f);
         }
 
         private void HandlePrestigeCompleted(BigDouble sharesGained, int totalPrestiges)
@@ -95,7 +94,7 @@ namespace ProgressiveSample
             string multStr = EconomyManager.Instance != null
                 ? EconomyManager.Instance.PrestigeGlobalMultiplierBig.Format(2, false)
                 : "1.0";
-            ShowToast($"FRANCIZĂ #{totalPrestiges}  •  <color=#FFD166>+{sharesGained.Format()} AC</color>  •  <color=#56F08A>x{multStr}</color>", 4.5f);
+            ShowToast($"Franciza {totalPrestiges}   ·   <color=#F0C982>+{sharesGained.Format()} AC</color>   ·   <color=#ABD9BD>x{multStr}</color>", 4.5f);
         }
 
         private void HandleCoreAscensionCompleted(BigDouble shardsGained, int totalAscensions)
@@ -103,25 +102,22 @@ namespace ProgressiveSample
             string multStr = EconomyManager.Instance != null
                 ? EconomyManager.Instance.CoreAscensionMultiplierBig.Format(2, false)
                 : "1.0";
-            ShowToast($"<color=#C084FC>★ ASCENSIUNE MIEZ #{totalAscensions}</color>  •  +{shardsGained.Format()} FM  •  <color=#56F08A>x{multStr}</color>", 5.0f);
-        }
-
-        private void HandleMarketWaveChanged(ResourceType boomRes, float mult)
-        {
-            var res = ResourceCatalog.Get(boomRes);
-            string hex = ColorUtility.ToHtmlStringRGB(res.PrimaryColor);
-            ShowToast($"BURSĂ BOOM  •  <color=#{hex}>{res.ShortNameRO.ToUpperInvariant()}</color>  <color=#56F08A>x{mult:F2}</color>", 3.2f);
+            ShowToast($"<color=#D3ADE1>Ascensiunea {totalAscensions}</color>   ·   +{shardsGained.Format()} FM   ·   <color=#ABD9BD>x{multStr}</color>", 5.0f);
         }
 
         private void Update()
         {
             HandleGlobalShortcuts();
+            bool showHud = !WorkshopUI.MenuOpen;
+            RefreshHudCursor(showHud);
+            if (_overlay != null && _overlay.activeSelf != showHud)
+                _overlay.SetActive(showHud);
 
             _telemetryRefreshTimer -= Time.unscaledDeltaTime;
             if (_telemetryRefreshTimer <= 0f)
             {
-                _telemetryRefreshTimer = 0.1f;
-                RefreshTelemetry();
+                _telemetryRefreshTimer = 0.2f;
+                if (showHud) RefreshTelemetry();
             }
 
             if (_toastBannerTimer > 0f)
@@ -138,7 +134,8 @@ namespace ProgressiveSample
             var kb = Keyboard.current;
             if (kb == null) return;
 
-            // Open or close CS-style Buy Menu from anywhere with TAB or B
+            if (kb.f1Key.wasPressedThisFrame && !WorkshopUI.MenuOpen && _controlsHelp != null)
+                _controlsHelp.SetActive(!_controlsHelp.activeSelf);
             if (kb.tabKey.wasPressedThisFrame || kb.bKey.wasPressedThisFrame)
             {
                 if (InstanceHandler.TryGetInstance(out UpgradeShopView shop))
@@ -164,344 +161,293 @@ namespace ProgressiveSample
                 targetCanvas = FindFirstObjectByType<Canvas>();
             if (targetCanvas == null) return;
 
-            var anyTmp = targetCanvas.GetComponentInChildren<TMP_Text>(true);
-            if (anyTmp != null) _font = anyTmp.font;
+            _font = WorkshopUI.BodyFont;
 
-            var root = new GameObject("CS_TacticalHUD", typeof(RectTransform));
+            var root = new GameObject("Gameplay HUD", typeof(RectTransform));
             root.transform.SetParent(targetCanvas.transform, false);
+            _overlay = root;
             if (InstanceHandler.TryGetInstance(out UpgradeShopView shopView) && shopView.transform.parent == targetCanvas.transform)
                 root.transform.SetSiblingIndex(shopView.transform.GetSiblingIndex());
             else
                 root.transform.SetSiblingIndex(Mathf.Max(0, targetCanvas.transform.childCount - 2));
-
             Stretch(root.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
 
-            // 1. TOP-LEFT: Compact Tactical Industrial Block (328 x 154)
-            var leftCard = CreatePanel(root.transform, "IndustrialCard",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(20f, -20f), new Vector2(328f, 154f),
-                new Color(0.065f, 0.082f, 0.115f, 0.86f));
-            AddLeftAccent(leftCard.transform, new Color(0.96f, 0.65f, 0.14f, 1f));
+            var topLeft = new Vector2(0f, 1f);
+            var topCenter = new Vector2(0.5f, 1f);
 
-            _siloHeaderText = CreateText(leftCard.transform, "SiloHeader", "SILOZ  0/30", 14f, TextAlignmentOptions.Left);
-            PlaceLine(_siloHeaderText.rectTransform, -8f, 20f);
-            _siloFillImage = CreateProgressBar(leftCard.transform, "SiloBar", -30f, new Color(0.20f, 0.82f, 0.52f));
+            var backpack = CreatePanel(root.transform, "Rucsac", Vector2.zero, Vector2.zero, new Vector2(300f, 88f));
+            backpack.AddComponent<BackpackHud>();
 
-            _siloBreakdownText = CreateText(leftCard.transform, "SiloBreakdown", "Siloz gol — taie și aspiră resurse", 11.5f, TextAlignmentOptions.Left);
-            _siloBreakdownText.fontStyle = FontStyles.Normal;
-            _siloBreakdownText.color = new Color(0.68f, 0.78f, 0.88f);
-            PlaceLine(_siloBreakdownText.rectTransform, -44f, 18f);
+            var station = CreatePanel(root.transform, "Tocător", topLeft, new Vector2(22f, -20f), new Vector2(346f, 140f));
+            _stationRect = station.GetComponent<RectTransform>();
+            _siloHeaderText = CreateText(station.transform, "SiloHeader", "", 20f, TextAlignmentOptions.Left);
+            PlaceLine(_siloHeaderText.rectTransform, -9f, 26f);
+            _siloFillImage = CreateProgressBar(station.transform, "SiloBar", -39f, WorkshopUI.Mint);
+            _siloBreakdownText = CreateText(station.transform, "SiloBreakdown", "", 16f, TextAlignmentOptions.Left);
+            _siloBreakdownText.color = WorkshopUI.Muted;
+            PlaceLine(_siloBreakdownText.rectTransform, -112f, 21f);
+            _overclockHeaderText = CreateText(station.transform, "Shredder", "", 17f, TextAlignmentOptions.Left);
+            PlaceLine(_overclockHeaderText.rectTransform, -50f, 24f);
+            _heatFillImage = CreateProgressBar(station.transform, "HeatBar", -77f, WorkshopUI.Honey);
+            _coilLink = MissionMapUI.CreateCoilLink(station.transform, 4f);
+            _coilLink.gameObject.SetActive(false);
+            var contract = CreatePanel(root.transform, "Contract", topLeft, new Vector2(22f, -169f), new Vector2(346f, 72f));
+            _contractRect = contract.GetComponent<RectTransform>();
+            BuildFleetHud();
 
-            _overclockHeaderText = CreateText(leftCard.transform, "OcHeader", "60 RPM  •  [F] OC", 14f, TextAlignmentOptions.Left);
-            PlaceLine(_overclockHeaderText.rectTransform, -68f, 20f);
-            _heatFillImage = CreateProgressBar(leftCard.transform, "HeatBar", -90f, new Color(0.22f, 0.76f, 0.98f));
+            var biome = BuildRegionReadout(root.transform);
+            var wallet = BuildWallet(root.transform, hudView);
+            BuildQuestTracker(root.transform);
 
-            _compactLoadoutText = CreateText(leftCard.transform, "Loadout", "RUCSAC 0/8 | DRONE 0/12", 13f, TextAlignmentOptions.Left);
-            _compactLoadoutText.color = new Color(0.76f, 0.85f, 0.94f);
-            _compactLoadoutText.enableAutoSizing = true;
-            _compactLoadoutText.fontSizeMin = 10.5f;
-            _compactLoadoutText.fontSizeMax = 13f;
-            PlaceLine(_compactLoadoutText.rectTransform, -118f, 24f);
+            var tag = CreatePanel(root.transform, "Reper pe teren", Vector2.one * .5f, Vector2.zero, new Vector2(182f, 28f));
+            _landmarkTag = (RectTransform)tag.transform;
+            _landmarkTag.pivot = new Vector2(.5f, 0f);
+            _landmarkName = CreateText(tag.transform, "Reper", "", 15f, TextAlignmentOptions.Center);
+            _landmarkName.color = TacticalRadarUI.ObjectiveColor;
+            Stretch(_landmarkName.rectTransform, 8f, 1f, -8f, -1f);
+            var tip = new GameObject("Vârf reper", typeof(RectTransform), typeof(Image));
+            var tipRect = (RectTransform)tip.transform;
+            tipRect.SetParent(_landmarkTag, false);
+            tipRect.anchorMin = tipRect.anchorMax = new Vector2(.5f, 0f);
+            tipRect.sizeDelta = new Vector2(7f, 7f);
+            tipRect.localRotation = Quaternion.Euler(0, 0, 45f);
+            tip.GetComponent<Image>().color = TacticalRadarUI.ObjectiveColor;
+            tip.GetComponent<Image>().raycastTarget = false;
+            tag.SetActive(false);
 
-            // 1b. TOP-LEFT (below Industrial): Compact CS Tactical Mission Card (328 x 52)
-            var contractCard = CreatePanel(root.transform, "ContractCard",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(20f, -182f), new Vector2(328f, 52f),
-                new Color(0.065f, 0.082f, 0.115f, 0.86f));
-            AddLeftAccent(contractCard.transform, new Color(0.34f, 0.86f, 0.56f, 1f));
-            _contractText = CreateText(contractCard.transform, "ContractText", "MISIUNE #1: Taie 5 noduri [0/5]", 13f, TextAlignmentOptions.Left);
-            Stretch(_contractText.rectTransform, 14f, 4f, -10f, -4f);
+            BuildCommandHelp(root.transform);
 
-            // 2. TOP-CENTER: Sleek Biome Compass Pill (460 x 52)
-            var biomeCard = CreatePanel(root.transform, "BiomeCompassCard",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -18f), new Vector2(460f, 52f),
-                new Color(0.065f, 0.082f, 0.115f, 0.86f));
-            AddTopAccent(biomeCard.transform, new Color(0.32f, 0.85f, 0.45f, 1f));
-
-            _biomeHeaderText = CreateText(biomeCard.transform, "BiomeHeader", "INEL 1  •  CODRUL DE BIOMASĂ", 14.5f, TextAlignmentOptions.Center);
-            SetRect(_biomeHeaderText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-10f, -4f));
-
-            _biomeSubText = CreateText(biomeCard.transform, "BiomeSub", "BAZĂ 0m  •  PENETRARE T1", 12.5f, TextAlignmentOptions.Center);
-            _biomeSubText.fontStyle = FontStyles.Normal;
-            _biomeSubText.color = new Color(0.76f, 0.84f, 0.94f);
-            SetRect(_biomeSubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.48f), new Vector2(10f, 3f), new Vector2(-10f, 0f));
-
-            // 2b. Dynamic Active Event / Dash Combo Pill (only visible when Combo >= 2 or Golden Meteor is active!)
-            _eventPill = CreatePanel(root.transform, "ActiveEventPill",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -76f), new Vector2(350f, 30f),
-                new Color(0.16f, 0.12f, 0.05f, 0.92f));
-            AddLeftAccent(_eventPill.transform, new Color(1.00f, 0.80f, 0.18f, 1f));
-            _eventPillText = CreateText(_eventPill.transform, "EventText", "", 13.5f, TextAlignmentOptions.Center);
-            Stretch(_eventPillText.rectTransform, 10f, 0f, -10f, 0f);
-            _eventPill.SetActive(false);
-
-            // 3. TOP-RIGHT: Compact Rate + Live Market Board (below native Credits display, 314 x 96)
-            var rightCard = CreatePanel(root.transform, "EconomyMarketCard",
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-20f, -124f), new Vector2(314f, 96f),
-                new Color(0.065f, 0.082f, 0.115f, 0.86f));
-            AddRightAccent(rightCard.transform, new Color(0.22f, 0.74f, 0.97f, 1f));
-
-            _economyRateText = CreateText(rightCard.transform, "Rate", "+0/s  •  0 JC", 14f, TextAlignmentOptions.Right);
-            SetRect(_economyRateText.rectTransform, new Vector2(0f, 0.64f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-14f, -4f));
-
-            _marketTickerText = CreateText(rightCard.transform, "Market", "BURSĂ: LEMN x1.85 (45s)", 12.5f, TextAlignmentOptions.Right);
-            _marketTickerText.fontStyle = FontStyles.Normal;
-            _marketTickerText.color = new Color(0.84f, 0.90f, 0.96f);
-            SetRect(_marketTickerText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 0.66f), new Vector2(10f, 0f), new Vector2(-14f, 0f));
-
-            _marketBoardText = CreateText(rightCard.transform, "MarketBoard", "", 11f, TextAlignmentOptions.Right);
-            _marketBoardText.fontStyle = FontStyles.Normal;
-            _marketBoardText.color = new Color(0.68f, 0.78f, 0.88f);
-            SetRect(_marketBoardText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(10f, 4f), new Vector2(-14f, 0f));
-
-            _forestObjectiveCard = CreatePanel(root.transform, "ForestObjective",
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-20f, -228f), new Vector2(314f, 106f),
-                new Color(0.065f, 0.082f, 0.115f, 0.94f));
-            Color objectiveColor = new Color(0.68f, 0.90f, 1.00f);
-            AddRightAccent(_forestObjectiveCard.transform, objectiveColor);
-            _forestObjectiveTitle = CreateText(_forestObjectiveCard.transform, "Title", "DRUMUL SPRE CUPRU", 12f, TextAlignmentOptions.Left);
-            _forestObjectiveTitle.color = objectiveColor;
-            SetRect(_forestObjectiveTitle.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(12f, -24f), new Vector2(-12f, -5f));
-            _forestObjectiveText = CreateText(_forestObjectiveCard.transform, "NextStep", "", 15f, TextAlignmentOptions.Left);
-            _forestObjectiveText.enableAutoSizing = true;
-            _forestObjectiveText.fontSizeMin = 12f;
-            _forestObjectiveText.fontSizeMax = 15f;
-            SetRect(_forestObjectiveText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 6f), new Vector2(-12f, -25f));
-            _forestObjectiveCard.SetActive(false);
-
-            // 4. BOTTOM-RIGHT: Minimal Single-Line CS Keycap Strip (910 x 32)
-            var controlsBar = CreatePanel(root.transform, "ControlsStrip",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-20f, 18f), new Vector2(910f, 32f),
-                new Color(0.055f, 0.070f, 0.100f, 0.80f));
-
-            var hintTxt = CreateText(controlsBar.transform, "Hint",
-                "[SPACE] DASH  •  [RMB] ASPIRĂ  •  [SCROLL] ZOOM  •  [G] RELEU  •  [H] BAZĂ  •  [M] RADAR  •  [F] OC  •  [B] SHOP  •  [R] LAB  •  [O] SETĂRI",
-                11.5f, TextAlignmentOptions.Center);
-            hintTxt.fontStyle = FontStyles.Normal;
-            hintTxt.color = new Color(0.80f, 0.86f, 0.94f);
-            Stretch(hintTxt.rectTransform, 8f, 0f, -8f, 0f);
-
-            // 5. Compact Toast Banner (below Event Pill)
-            _toastBanner = CreatePanel(root.transform, "ToastBanner",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -112f), new Vector2(470f, 38f),
-                new Color(0.09f, 0.24f, 0.18f, 0.94f));
-            _toastBannerText = CreateText(_toastBanner.transform, "ToastText", "", 14f, TextAlignmentOptions.Center);
-            Stretch(_toastBannerText.rectTransform, 12f, 0f, -12f, 0f);
+            _toastBanner = CreatePanel(root.transform, "Notificare", topCenter, new Vector2(0f, -124f), new Vector2(432f, 56f));
+            _toastBannerText = CreateText(_toastBanner.transform, "ToastText", "", 18f, TextAlignmentOptions.Center);
+            Stretch(_toastBannerText.rectTransform, 14f, 3f, -14f, -3f);
             _toastBanner.SetActive(false);
+            _landmarkObstacles = new[] {
+                (RectTransform)_missionCard.transform, (RectTransform)wallet.transform, (RectTransform)biome.transform,
+                _stationRect, _contractRect, (RectTransform)_eventPill.transform, (RectTransform)_toastBanner.transform,
+                (RectTransform)_controlsHelp.transform, (RectTransform)backpack.transform
+            };
+            RefreshTelemetry();
         }
 
         private void ShowOfflineBanner(BigDouble earned, double seconds)
         {
             int mins = Mathf.Max(1, Mathf.RoundToInt((float)(seconds / 60.0)));
-            ShowToast($"OFFLINE ({mins}m)  •  <color=#FFD166>+{earned.Format()} Cr</color>", 5.5f);
+            ShowToast($"În absență ({mins} min) · <color=#F0C982>+{earned.Format()} Cr</color>", 5.5f);
         }
 
         private void RefreshTelemetry()
         {
             var econ = EconomyManager.Instance;
-            var shredder = MegaShredderController.Instance;
+            var player = PlayerSuck.LocalInstance;
+            Vector3 playerPos = player ? player.transform.position : Vector3.zero;
+            _fieldResource = player ? BiomeRingCatalog.GetAtPosition(playerPos).ResourceType : ResourceType.Wood;
 
             if (econ != null && _economyRateText != null)
             {
                 string acTag = econ.CorporateShares > BigDouble.Zero
-                    ? $"  •  <color=#FFD166>{econ.CorporateShares.Format()} AC</color>"
+                    ? $"   ·   <color=#F0C982>{econ.CorporateShares.Format()} AC</color>"
                     : "";
                 string fmTag = econ.CoreShards > BigDouble.Zero
-                    ? $"  •  <color=#C084FC>{econ.CoreShards.Format()} FM</color>"
+                    ? $"   ·   <color=#D3ADE1>{econ.CoreShards.Format()} FM</color>"
                     : "";
-                _economyRateText.text =
-                    $"<color=#56F08A>+{econ.CreditsPerSecond.Format()}/s</color>  •  <color=#38BDF8>{econ.ResearchTokens} JC</color>{acTag}{fmTag}";
+                string tokens = econ.ResearchTokens > 0 ? $"   ·   {new BigDouble(econ.ResearchTokens).Format()} JC" : "";
+                _economyRateText.text = econ.CreditsPerSecond > BigDouble.Zero || tokens.Length + acTag.Length + fmTag.Length > 0
+                    ? $"<color=#ABD9BD>+{econ.CreditsPerSecond.Format()} Cr/s</color>{tokens}{acTag}{fmTag}" : "";
+
             }
 
-            if (econ != null && _siloHeaderText != null && _siloFillImage != null)
+            bool forest = _fieldResource == ResourceType.Wood;
+            var forge = AlloyRefineryController.Instance;
+            bool nearBaseForge = forest && player && forge && AlloyRefineryController.WithinForgeRange(playerPos, forge.BaseForgePosition);
+            bool showCoil = ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked &&
+                (_fieldResource == ResourceType.Copper || nearBaseForge ||
+                 (_currentMission.UsesCopperCoils && _currentMission.Ring == BiomeRingCatalog.GetByResource(_fieldResource).RingNumber));
+            if (_coilLink.gameObject.activeSelf != showCoil)
+            {
+                _coilLink.gameObject.SetActive(showCoil);
+                var heading = _siloHeaderText.rectTransform;
+                heading.offsetMax = new Vector2(showCoil ? -118 : -16, heading.offsetMax.y);
+                _siloHeaderText.enableAutoSizing = showCoil;
+                _siloHeaderText.fontSizeMin = 14;
+                _siloHeaderText.fontSizeMax = 20;
+            }
+            if (econ && forest && _siloHeaderText && _siloFillImage)
             {
                 float fill = Mathf.Clamp01(econ.SiloFillNormalized);
                 _siloFillImage.rectTransform.anchorMax = new Vector2(fill, 1f);
-                if (econ.IsSiloFull)
-                {
-                    _siloHeaderText.text = $"<color=#FF6B6B>SILOZ PLIN  {Mathf.RoundToInt((float)econ.TotalSiloStored)}/{Mathf.RoundToInt((float)econ.MaxSiloCapacity)}</color>";
-                    _siloFillImage.color = new Color(0.95f, 0.28f, 0.24f);
-                }
-                else
-                {
-                    _siloHeaderText.text = $"SILOZ  {econ.TotalSiloStored:F0}/{econ.MaxSiloCapacity:F0}";
-                    _siloFillImage.color = Color.Lerp(new Color(0.20f, 0.82f, 0.52f), new Color(0.96f, 0.72f, 0.18f), fill);
-                }
+                string siloLabel = econ.IsSiloFull ? "Siloz plin" : "Siloz";
+                _siloHeaderText.text = $"{siloLabel}   {new BigDouble(econ.TotalSiloStored).Format()} / {new BigDouble(econ.MaxSiloCapacity).Format()}";
+                _siloHeaderText.color = econ.IsSiloFull ? WorkshopUI.Honey : WorkshopUI.Cream;
+                _siloFillImage.color = Color.Lerp(WorkshopUI.Mint, WorkshopUI.Honey, fill);
 
                 if (_siloBreakdownText != null)
                 {
-                    var sb = new System.Text.StringBuilder(64);
-                    int shown = 0;
-                    for (int i = ResourceCatalog.ResourceCount - 1; i >= 0 && shown < 4; i--)
-                    {
-                        double amt = econ.GetSiloAmount((ResourceType)i);
-                        if (amt < 0.5) continue;
-                        var resInfo = ResourceCatalog.Get((ResourceType)i);
-                        string hex = ColorUtility.ToHtmlStringRGB(resInfo.PrimaryColor);
-                        if (shown > 0) sb.Append("  •  ");
-                        sb.Append($"<color=#{hex}>{resInfo.ShortNameRO} {new BigDouble(amt).Format()}</color>");
-                        shown++;
-                    }
-                    _siloBreakdownText.text = shown > 0 ? sb.ToString() :
-                        DroneFleetManager.ForestryDroneCount == 2 ? "Dronele aduc lemnul de la gater" :
-                        DroneFleetManager.HasForestryDrone ? "Drona aduce lemnul la tocător" : "Siloz gol — colectează din pădure";
+                    double timber = econ.GetSiloAmount(ResourceType.Wood);
+                    _siloBreakdownText.gameObject.SetActive(timber >= .5);
+                    if (timber >= .5) _siloBreakdownText.text = $"Lemn în siloz   {MachineStatus.Quantity(timber)}";
                 }
             }
 
-            if (shredder != null && _overclockHeaderText != null && _heatFillImage != null)
+            var shredder = MegaShredderController.Instance;
+            if (forest && shredder && _overclockHeaderText && _heatFillImage)
             {
-                _heatFillImage.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(Mathf.Max(0.02f, shredder.HeatNormalized)), 1f);
+                _heatFillImage.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(shredder.HeatNormalized), 1f);
                 string ocTag;
                 if (shredder.IsOverheated)
                 {
-                    ocTag = "<color=#FF5544>RĂCIRE</color>";
-                    _heatFillImage.color = new Color(0.95f, 0.25f, 0.20f);
+                    ocTag = "<color=#F0A18B>Răcire</color>";
+                    _heatFillImage.color = new Color32(240, 161, 139, 255);
                 }
                 else if (shredder.IsOverclockActive)
                 {
-                    ocTag = "<color=#FBBF24>OC x2.5</color>";
-                    _heatFillImage.color = new Color(1.00f, 0.55f, 0.12f);
+                    ocTag = "<color=#F0C982>Overclock ×2,5</color>";
+                    _heatFillImage.color = WorkshopUI.Honey;
                 }
                 else
                 {
-                    ocTag = "<color=#38BDF8>[F] OC</color>";
-                    _heatFillImage.color = new Color(0.22f, 0.78f, 1.00f);
+                    ocTag = "[F] Overclock";
+                    _heatFillImage.color = WorkshopUI.Mint;
                 }
 
-                _overclockHeaderText.text = $"{shredder.EffectiveRpm:F0} RPM ({shredder.UnitsPerSecond:F1}/s)  •  {ocTag}";
+                _overclockHeaderText.text = $"{shredder.EffectiveRpm:0} rpm   ·   {shredder.UnitsPerSecond:0.#}/s   ·   {ocTag}";
             }
 
-            Vector3 playerPos = Vector3.zero;
-            bool hasPlayer = PlayerSuck.LocalInstance != null;
-            if (_compactLoadoutText != null)
+            if (_contractRect)
             {
-                string bagStr = hasPlayer
-                    ? $"RUCSAC {PlayerSuck.LocalInstance.currentCapacity}/{PlayerSuck.LocalInstance.maxCapacity}"
-                    : "RUCSAC 0/8";
-                int drones = PlayerUpgrades.DroneCount;
-                string droneStr = drones > 0
-                    ? $"<color=#34D399>DRONE {drones}/12</color>"
-                    : "DRONE 0/12";
-                if (DroneFleetManager.HasForestryDrone)
-                    droneStr += $" · {DroneFleetManager.ForestryDroneCount} la lemn";
-                string relayStr = "";
-                if (PlayerUpgrades.FieldRelayCount > 0)
+                if (!forest && econ) RefreshIndustryStation(econ);
+                _heatFillImage.transform.parent.gameObject.SetActive(forest);
+                if (forest) _siloFillImage.transform.parent.gameObject.SetActive(true);
+                bool hasMeter = _siloFillImage.transform.parent.gameObject.activeSelf;
+                bool hasStock = _siloBreakdownText.gameObject.activeSelf;
+                float stateY = hasMeter ? -50f : -35f;
+                float detailY = forest ? -86f : stateY - 24f;
+                float height = hasStock ? 30f - detailY : 42f - stateY;
+                if (_overclockHeaderText.rectTransform.anchoredPosition.y != stateY)
+                    PlaceLine(_overclockHeaderText.rectTransform, stateY, 24f);
+                if (_stationRect.rect.height != height)
                 {
-                    int activeR = FieldRelayManager.Instance != null ? FieldRelayManager.Instance.ActiveRelayCount : 0;
-                    relayStr = $" | <color=#38BDF8>REL {activeR}/{PlayerUpgrades.FieldRelayCount}</color>";
+                    _stationRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+                    _contractRect.anchoredPosition = new Vector2(22f, -29f - height);
                 }
-                _compactLoadoutText.text = $"{bagStr} | {droneStr}{relayStr}";
+                if (hasStock && _siloBreakdownText.rectTransform.anchoredPosition.y != detailY)
+                    PlaceLine(_siloBreakdownText.rectTransform, detailY, 22f);
+                RefreshFleetHud();
             }
 
-            if (_contractText != null && ContractManager.Instance != null)
-                _contractText.text = ContractManager.Instance.GetCompactHudLine();
+            RefreshMission();
 
-            RefreshForestObjective();
+            if (player) RefreshBiomeTelemetry(playerPos);
 
-            if (hasPlayer)
-            {
-                playerPos = PlayerSuck.LocalInstance.transform.position;
-                RefreshBiomeTelemetry(playerPos);
-            }
-
-            RefreshEventPill(playerPos, hasPlayer);
+            RefreshEventPill(playerPos, player);
 
             if (_marketTickerText != null && MarketManager.Instance != null)
             {
                 var market = MarketManager.Instance;
                 var boom = ResourceCatalog.Get(market.CurrentBoomResource);
-                string hex = ColorUtility.ToHtmlStringRGB(boom.PrimaryColor);
+                string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(boom.PrimaryColor, WorkshopUI.Cream, 0.35f));
                 int secLeft = Mathf.CeilToInt(market.SecondsUntilNextCycle);
                 _marketTickerText.text =
-                    $"BURSĂ: <color=#{hex}><b>{boom.ShortNameRO.ToUpperInvariant()} x{market.CurrentBoomMultiplier:F2}</b></color> ({secLeft}s)";
+                    $"Piață   <color=#{hex}>{boom.ShortNameRO} ×{market.CurrentBoomMultiplier:0.##}</color>   ·   {secLeft} s";
 
-                if (_marketBoardText != null && econ != null)
+                if (_controlsHelp.activeInHierarchy && econ != null)
                 {
-                    int unlocked = Mathf.Clamp(PlayerUpgrades.PiercingTier, 1, ResourceCatalog.ResourceCount);
-                    var sb = new System.Text.StringBuilder(96);
-                    for (int i = 0; i < unlocked; i++)
+                    var sb = new System.Text.StringBuilder("Cotații   ");
+                    for (int i = 0; i < ResourceCatalog.ResourceCount; i++)
                     {
                         var rType = (ResourceType)i;
+                        if (!market.HasQuote(rType)) continue;
                         var rInfo = ResourceCatalog.Get(rType);
                         float m = econ.GetMarketMultiplier(rType);
                         if (i > 0) sb.Append("  ");
                         bool isBoom = rType == market.CurrentBoomResource;
-                        string colHex = isBoom ? "56F08A" : (m >= 1.0f ? "CBD5E1" : "F87171");
-                        string shortTag = rInfo.ShortNameRO.Length >= 3 ? rInfo.ShortNameRO.Substring(0, 3) : rInfo.ShortNameRO;
-                        sb.Append($"<color=#{colHex}>{shortTag}:x{m:F2}</color>");
+                        string colHex = isBoom ? "ABD9BD" : (m >= 1.0f ? "E4DBCE" : "F0A18B");
+                        sb.Append($"<color=#{colHex}>{rInfo.ShortNameRO} ×{m:0.##}</color>");
                     }
+                    if (forest && DroneFleetManager.HasForestryDrone)
+                        sb.Append($"\nTransport de lemn · {DroneFleetManager.ForestryDroneCount}/{PlayerUpgrades.DroneCount} drone");
                     _marketBoardText.text = sb.ToString();
                 }
             }
         }
 
-        private void RefreshForestObjective()
+        private void RefreshIndustryStation(EconomyManager economy)
         {
-            if (_forestObjectiveCard == null) return;
-            var expedition = ForestExpedition.Instance;
-            if (expedition == null) return;
+            var status = ReadFieldStation(economy);
+            _siloHeaderText.text = status.Name;
+            _siloHeaderText.color = WorkshopUI.Cream;
+            _overclockHeaderText.text = status.State;
+            _siloBreakdownText.text = status.Detail;
+            _siloBreakdownText.gameObject.SetActive(!string.IsNullOrEmpty(status.Detail));
+            _siloFillImage.transform.parent.gameObject.SetActive(status.Progress >= 0);
+            _siloFillImage.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(status.Progress), 1f);
+            _siloFillImage.color = status.Accent;
+        }
 
-            string title = "DRUMUL SPRE CUPRU";
-            string objective = expedition.ObjectiveText;
-            if (expedition.CopperUnlocked)
+        private MachineStatus ReadFieldStation(EconomyManager economy)
+        {
+            var relays = FieldRelayManager.Instance;
+            if (relays && relays.TryGetIndustryStatus(_fieldResource, out var industry)) return industry;
+            var finale = CoreExpedition.Instance;
+            switch (_fieldResource)
             {
-                if (_copperSummaryUntil < 0f)
-                    _copperSummaryUntil = Time.unscaledTime + 45f;
-                var copper = CopperExpedition.Instance;
-                title = copper != null && copper.GoldUnlocked ? "DRUM DESCHIS SPRE AUR" : "CARIERA DE CUPRU";
-                objective = copper != null ? copper.ObjectiveText : "";
-                var gold = GoldExpedition.Instance;
-                if (copper != null && copper.GoldUnlocked && gold != null)
-                {
-                    var crystal = CrystalExpedition.Instance;
-                    if (gold.CrystalUnlocked && crystal != null)
-                    {
-                        title = crystal.MeteoriteUnlocked ? "CENTURA DE IMPACT" : "CAVERNELE DE CRISTAL";
-                        objective = crystal.ObjectiveText;
-                        if (crystal.MeteoriteUnlocked && CoreExpedition.Instance != null)
-                        {
-                            title = "ULTIMA LIVRARE";
-                            objective = CoreExpedition.Instance.ObjectiveText;
-                        }
-                    }
-                    else
-                    {
-                        title = "SEIFURILE AURIFERE";
-                        objective = gold.ObjectiveText;
-                    }
-                }
-                else if (expedition.CopperSeconds > 0f && Time.unscaledTime < _copperSummaryUntil)
-                {
-                    if (expedition.FirstFlightSeconds > 0f) title += $" · Zbor {FormatSplit(expedition.FirstFlightSeconds)}";
-                    title += $" · Colos {FormatSplit(expedition.CopperSeconds)}";
-                }
-            }
-            else
-            {
-                _copperSummaryUntil = -1f;
-                if (expedition.FirstFlightSeconds > 0f)
-                    title += $"   ·   PRIMUL ZBOR {FormatSplit(expedition.FirstFlightSeconds)}";
-            }
-            bool visible = !string.IsNullOrEmpty(objective);
-            if (_forestObjectiveCard.activeSelf != visible)
-                _forestObjectiveCard.SetActive(visible);
-            if (visible)
-            {
-                _forestObjectiveTitle.text = title;
-                _forestObjectiveText.text = objective;
+                case ResourceType.Copper when EconomyManager.RoutesToCopperForge(ResourceType.Copper):
+                    var forge = AlloyRefineryController.Instance;
+                    bool working = forge && forge.IsForgingCoils;
+                    string state = economy.CopperCoils == int.MaxValue ? "Stoc de bobine plin" :
+                        working ? "Produce bobine" : "Așteaptă cupru brut";
+                    return new MachineStatus("Forjă de cupru", "", state,
+                        $"Cupru {MachineStatus.Quantity(economy.CopperOre)}   ·   Bobine {MachineStatus.Quantity(economy.CopperCoils)}",
+                        WorkshopUI.Honey, working ? forge.SmeltProgressNormalized : -1f);
+                case ResourceType.Meteorite when finale && finale.Open && PlayerUpgrades.PiercingTier < 6:
+                    return new MachineStatus("Transport de meteorit", "", finale.DrillMaterialsReady ? "Comandă livrată" : "Comandă pentru perforarea T6",
+                        finale.MeteoriteProgress, WorkshopUI.Honey, (float)(finale.CaptureState().meteoriteDelivered / CoreExpedition.MeteoriteDeliveryGoal));
+                case ResourceType.CoreMatter when finale && finale.Open:
+                    return finale.ReadReactor();
+                default:
+                    string resource = ResourceCatalog.Get(_fieldResource).ShortNameRO;
+                    var player = PlayerSuck.LocalInstance;
+                    return new MachineStatus(_fieldResource == ResourceType.Meteorite ? "Transport de meteorit" : $"Extracție · {resource}", "",
+                        $"{resource} în rucsac   {MachineStatus.Quantity(player ? player.GetCarriedUnits(_fieldResource) : 0)}",
+                        $"În siloz   {MachineStatus.Quantity(economy.GetSiloAmount(_fieldResource))}", WorkshopUI.Muted);
             }
         }
 
-        private static string FormatSplit(float activeSeconds)
+        private void RefreshMission()
         {
-            int seconds = Mathf.FloorToInt(activeSeconds);
-            return $"{seconds / 60}:{seconds % 60:00}";
+            if (!_missionCard) return;
+            bool available = ExpeditionJournal.TryGetFieldObjective(out _currentMission);
+            if (_missionCard.activeSelf != available) _missionCard.SetActive(available);
+            if (!available) return;
+
+            RefreshQuestTracker();
+        }
+
+        private void LateUpdate()
+        {
+            if (!_landmarkTag || !_overlay.activeSelf) return;
+            if (!_worldCamera) _worldCamera = Camera.main;
+            var viewport = _currentMission.HasTarget && _worldCamera
+                ? _worldCamera.WorldToViewportPoint(_currentMission.Position + Vector3.up * 2.45f)
+                : Vector3.back;
+            bool visible = viewport.z > 0f && viewport.x > .10f && viewport.x < .90f &&
+                viewport.y > .14f && viewport.y < .82f;
+            if (visible)
+            {
+                _landmarkTag.anchorMin = _landmarkTag.anchorMax = (Vector2)viewport;
+                var label = _landmarkTag.rect;
+                label.position += (Vector2)_landmarkTag.localPosition;
+                label.yMin -= 5f; // Include the pointer below the text.
+                foreach (var panel in _landmarkObstacles)
+                {
+                    if (!panel.gameObject.activeSelf) continue;
+                    var panelBounds = panel.rect;
+                    panelBounds.position += (Vector2)panel.localPosition;
+                    if (!label.Overlaps(panelBounds)) continue;
+                    visible = false;
+                    break;
+                }
+            }
+            if (_landmarkTag.gameObject.activeSelf != visible) _landmarkTag.gameObject.SetActive(visible);
         }
 
         private void RefreshEventPill(Vector3 playerPos, bool hasPlayer)
@@ -532,13 +478,14 @@ namespace ProgressiveSample
                     : 0f;
                 string dir = hasPlayer ? BiomeRingCatalog.GetCardinalDirectionRO(playerPos, mPos) : "";
                 int secs = Mathf.CeilToInt(events.ActiveMeteorSecondsLeft);
-                text = $"<color=#FFD166>★ METEORIT AUR  {BiomeRingCatalog.FormatDistanceRO(distMeters)} {dir} ({secs}s)</color>";
+                string location = hasPlayer ? $" · {BiomeRingCatalog.FormatDistanceRO(distMeters)} {dir}" : "";
+                text = $"<color=#F0C982>Meteorit de aur{location} · {secs} s</color>";
             }
 
             if (combo >= 2)
             {
                 if (text.Length > 0) text += "   |   ";
-                text += $"<color=#56F08A>COMBO x{events.ComboYieldMultiplier:F1}</color>";
+                text += $"<color=#ABD9BD>Combo ×{events.ComboYieldMultiplier:0.#}</color>";
             }
 
             _eventPillText.text = text;
@@ -555,33 +502,32 @@ namespace ProgressiveSample
 
             float dist = new Vector2(playerPos.x - center.x, playerPos.z - center.z).magnitude;
             var ring = BiomeRingCatalog.GetAtDistance(dist);
-            var res = ResourceCatalog.Get(ring.ResourceType);
-            string hex = ColorUtility.ToHtmlStringRGB(ring.FrontierGlowColor);
+            string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(ring.FrontierGlowColor, WorkshopUI.Cream, 0.25f));
 
-            _biomeHeaderText.text = $"<color=#{hex}>INEL {ring.RingNumber}</color>  •  {ring.BiomeNameRO.ToUpperInvariant()}";
+            _biomeHeaderText.text = ring.BiomeNameRO;
 
             int tier = PlayerUpgrades.PiercingTier;
+            _playerLevelText.text = $"<color=#{hex}>Inel {ring.RingNumber}</color>   ·   Perforare T{tier}   ·   Deschise {ExpeditionJournal.UnlockedRing}/{BiomeRingCatalog.RingCount}";
             string dir = BiomeRingCatalog.GetCardinalDirectionRO(playerPos, center);
             string distStr = BiomeRingCatalog.FormatDistanceRO(dist);
             double depthYield = BiomeRingCatalog.GetDepthYieldMultiplier(ring, dist);
-            string depthTag = depthYield >= 1.15 ? $"   •   <color=#56F08A>LOOT x{depthYield:F1}</color>" : "";
+            string depthTag = depthYield >= 1.15 ? $" · <color=#ABD9BD>Recoltă ×{depthYield:0.#}</color>" : "";
             string tierStatus = tier < ring.RequiredPiercingTier
-                ? $"<color=#FF6B6B>CERE T{ring.RequiredPiercingTier}!</color>"
-                : $"<color=#38BDF8>T{tier}/6</color>";
+                ? $" · <color=#F0A18B>Necesită T{ring.RequiredPiercingTier}</color>"
+                : "";
 
-            string resourceUse = EconomyManager.RoutesToCapacitorPress(ring.ResourceType)
-                ? $"{EconomyManager.CrystalPerCapacitor} cristale / condensator"
-                : $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)";
-            _biomeSubText.text = $"BAZĂ {distStr} {dir}   •   {resourceUse}{depthTag}   •   {tierStatus}";
-
-            if (_lastPlayerRingNumber > 0 && _lastPlayerRingNumber != ring.RingNumber && _toastBannerTimer <= 0f)
+            var res = ResourceCatalog.Get(ring.ResourceType);
+            string resourceUse = ring.ResourceType switch
             {
-                string warn = tier < ring.RequiredPiercingTier
-                    ? $"  •  <color=#FF6B6B>CERE PENETRARE T{ring.RequiredPiercingTier}</color>"
-                    : $"  •  {resourceUse}";
-                ShowToast($"<color=#{hex}>INEL {ring.RingNumber}: {ring.BiomeNameRO.ToUpperInvariant()}</color>{warn}", 3.0f);
-            }
-            _lastPlayerRingNumber = ring.RingNumber;
+                ResourceType.Copper when EconomyManager.RoutesToCopperForge(ResourceType.Copper) => $"{AlloyRefineryController.CopperPerCoil} cupru / bobină",
+                ResourceType.Gold when EconomyManager.RoutesToGoldMint(ResourceType.Gold) => $"{EconomyManager.GoldPerIngot} aur / lingou",
+                ResourceType.Crystal when EconomyManager.RoutesToCapacitorPress(ResourceType.Crystal) => $"{EconomyManager.CrystalPerCapacitor} cristale / condensator",
+                ResourceType.CoreMatter when CoreExpedition.Instance && CoreExpedition.Instance.AcceptsMatter => "Materie pentru reactor",
+                _ => $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)"
+            };
+            string baseLocation = dist < 2f ? "La bază" : $"Bază {distStr} {dir}";
+            _biomeSubText.text = $"{baseLocation} · {resourceUse}{depthTag}{tierStatus}";
+
         }
 
         private void ShowToast(string message, float duration)
@@ -592,65 +538,21 @@ namespace ProgressiveSample
             _toastBannerTimer = duration;
         }
 
-        private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size, Color bg)
+        private static GameObject CreatePanel(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.pivot = pivot;
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = false;
-            return go;
-        }
-
-        private static void AddLeftAccent(Transform parent, Color c)
-        {
-            var go = new GameObject("AccentL", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0f, 0f);
-            rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(3f, 0f);
-            var img = go.GetComponent<Image>();
-            img.color = c;
-            img.raycastTarget = false;
-        }
-
-        private static void AddRightAccent(Transform parent, Color c)
-        {
-            var go = new GameObject("AccentR", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(1f, 0f);
-            rt.anchorMax = new Vector2(1f, 1f);
-            rt.pivot = new Vector2(1f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(3f, 0f);
-            var img = go.GetComponent<Image>();
-            img.color = c;
-            img.raycastTarget = false;
-        }
-
-        private static void AddTopAccent(Transform parent, Color c)
-        {
-            var go = new GameObject("AccentT", typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0f, 1f);
-            rt.anchorMax = new Vector2(1f, 1f);
-            rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(0f, 2f);
-            var img = go.GetComponent<Image>();
-            img.color = c;
-            img.raycastTarget = false;
+            var panel = new GameObject(name, typeof(RectTransform), typeof(Image));
+            panel.transform.SetParent(parent, false);
+            var rect = panel.GetComponent<RectTransform>();
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = anchor;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+            var image = panel.GetComponent<Image>();
+            image.color = WorkshopUI.Panel;
+            image.raycastTarget = false;
+            WorkshopUI.Round(image);
+            return panel;
         }
 
         private static void PlaceLine(RectTransform rt, float yOffset, float height)
@@ -658,8 +560,8 @@ namespace ProgressiveSample
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(4f, yOffset);
-            rt.sizeDelta = new Vector2(-24f, height);
+            rt.anchoredPosition = new Vector2(0f, yOffset);
+            rt.sizeDelta = new Vector2(-32f, height);
         }
 
         private Image CreateProgressBar(Transform parent, string name, float yOffset, Color fillColor)
@@ -670,11 +572,11 @@ namespace ProgressiveSample
             bgRt.anchorMin = new Vector2(0f, 1f);
             bgRt.anchorMax = new Vector2(1f, 1f);
             bgRt.pivot = new Vector2(0.5f, 1f);
-            bgRt.anchoredPosition = new Vector2(4f, yOffset);
-            bgRt.sizeDelta = new Vector2(-24f, 10f);
+            bgRt.anchoredPosition = new Vector2(0f, yOffset);
+            bgRt.sizeDelta = new Vector2(-32f, 5f);
 
             var bgImg = bg.GetComponent<Image>();
-            bgImg.color = new Color(0.15f, 0.19f, 0.26f, 0.95f);
+            bgImg.color = WorkshopUI.Raised;
             bgImg.raycastTarget = false;
 
             var fill = new GameObject(name + "_Fill", typeof(RectTransform), typeof(Image));
@@ -700,9 +602,9 @@ namespace ProgressiveSample
             if (_font != null) tmp.font = _font;
             tmp.text = content;
             tmp.fontSize = fontSize;
-            tmp.fontStyle = FontStyles.Bold;
+            tmp.fontStyle = FontStyles.Normal;
             tmp.alignment = align;
-            tmp.color = Color.white;
+            tmp.color = WorkshopUI.Cream;
             tmp.raycastTarget = false;
             return tmp;
         }

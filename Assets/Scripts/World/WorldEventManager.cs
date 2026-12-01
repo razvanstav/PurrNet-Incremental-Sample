@@ -120,8 +120,16 @@ namespace ProgressiveSample
             if (_activeMeteor != null)
             {
                 _activeMeteorTimer -= dt;
-                if (_meteorHalo != null)
-                    _meteorHalo.Rotate(0f, 95f * dt, 30f * dt, Space.Self);
+                if (_meteorHalo != null && !WorkshopUI.ReducedMotion)
+                {
+                    if (ForestArtStyle.Detailed)
+                    {
+                        float t = MeteorLifetimeSeconds - _activeMeteorTimer;
+                        _meteorHalo.localRotation = Quaternion.Euler(0, t * 38f, 12f * Mathf.Sin(t * 1.4f));
+                        _meteorHalo.localPosition = Vector3.up * (1.13f + .12f * Mathf.Sin(t * 2.2f));
+                    }
+                    else _meteorHalo.Rotate(0f, 95f * dt, 30f * dt, Space.Self);
+                }
 
                 if (_activeMeteorTimer <= 0f)
                 {
@@ -180,34 +188,19 @@ namespace ProgressiveSample
             col.height = 2.6f;
             col.center = new Vector3(0f, 1.1f, 0f);
 
-            var goldMat = MaterialPalette.Get(
-                new Color(1.00f, 0.84f, 0.18f),
-                0.85f,
-                0.88f,
-                new Color(0.95f, 0.65f, 0.08f));
-            var coreMat = MaterialPalette.Get(
-                new Color(1.00f, 0.96f, 0.65f),
-                0.95f,
-                0.40f,
-                new Color(1.45f, 1.15f, 0.25f));
-
-            AddPart("MeteorCore", root.transform, ProceduralMeshKit.GetOreNuggetMesh(), goldMat,
-                new Vector3(0f, 0.72f, 0f), Vector3.one * 1.45f, resourceLayer);
-            AddPart("MeteorSpire", root.transform, ProceduralMeshKit.GetCrystalMesh(), coreMat,
-                new Vector3(0f, 0.45f, 0f), new Vector3(1.15f, 1.85f, 1.15f), resourceLayer);
-
-            _meteorHalo = AddPart("MeteorHalo", root.transform, ProceduralMeshKit.GetPylonHaloMesh(), coreMat,
-                new Vector3(0f, 1.45f, 0f), Vector3.one * 1.25f, resourceLayer);
-
-            // Tall glowing sky-beam so the player can spot the Golden Meteor from anywhere
-            if (_beamMat == null)
+            if (ForestArtStyle.Detailed)
             {
-                _beamMat = MaterialPalette.CreateDynamic(
-                    new Color(1.00f, 0.86f, 0.24f),
-                    0.95f,
-                    0.10f,
-                    new Color(1.40f, 1.05f, 0.20f));
+                _meteorHalo = OreDepositArt.AttachSupplyMeteor(root.transform, resourceLayer);
+                _meteorHalo.localPosition = Vector3.up * 1.13f;
             }
+            else
+            {
+                BuildClassicMeteor(root.transform, resourceLayer);
+            }
+
+            var skyColor = new Color(1.40f, 1.05f, 0.20f);
+            if (_beamMat == null)
+                _beamMat = MaterialPalette.CreateDynamic(new Color(1f, .86f, .24f), .95f, .10f, skyColor);
             var beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             beam.name = "SkyBeaconBeam";
             Destroy(beam.GetComponent<Collider>());
@@ -242,6 +235,28 @@ namespace ProgressiveSample
                 1.8f);
 
             OnGoldenMeteorSpawned?.Invoke(_activeMeteorPos);
+        }
+
+        private void BuildClassicMeteor(Transform root, int resourceLayer)
+        {
+            var goldMat = MaterialPalette.Get(
+                new Color(1.00f, 0.84f, 0.18f),
+                0.85f,
+                0.88f,
+                new Color(0.95f, 0.65f, 0.08f));
+            var coreMat = MaterialPalette.Get(
+                new Color(1.00f, 0.96f, 0.65f),
+                0.95f,
+                0.40f,
+                new Color(1.45f, 1.15f, 0.25f));
+
+            AddPart("MeteorCore", root, ProceduralMeshKit.GetOreNuggetMesh(), goldMat,
+                new Vector3(0f, 0.72f, 0f), Vector3.one * 1.45f, resourceLayer);
+            AddPart("MeteorSpire", root, ProceduralMeshKit.GetCrystalMesh(), coreMat,
+                new Vector3(0f, 0.45f, 0f), new Vector3(1.15f, 1.85f, 1.15f), resourceLayer);
+
+            _meteorHalo = AddPart("MeteorHalo", root, ProceduralMeshKit.GetPylonHaloMesh(), coreMat,
+                new Vector3(0f, 1.45f, 0f), Vector3.one * 1.25f, resourceLayer);
         }
 
         private void DespawnActiveMeteor()

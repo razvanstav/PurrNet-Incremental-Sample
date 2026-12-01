@@ -29,6 +29,13 @@ namespace ProgressiveSample
         private float _dashTimer;
         private int _originalLayer;
         private readonly HashSet<IMineable> _hitResources = new();
+        private readonly List<(BaseMineable node, float distanceSquared)> _cleaveCandidates = new();
+        internal const float MaxWoodShockRadius = 4f;
+        private int _nodesHit;
+        private BaseMineable _lastCopperHit;
+        private float _lastCopperHitTime;
+        internal BaseMineable RecentCopperHit => _lastCopperHit && _lastCopperHit.isActiveAndEnabled && _lastCopperHit.currentHealth > 0 &&
+            Time.unscaledTime - _lastCopperHitTime < 3f && (_lastCopperHit.transform.position - transform.position).sqrMagnitude <= 64f ? _lastCopperHit : null;
         private Vector3 _previousDashPosition;
         private float _lastDashTime;
         private float _lastShockwaveFxTime = -10f;
@@ -67,6 +74,8 @@ namespace ProgressiveSample
             _dashTimer = 0f;
             _lastDashTime = Time.time;
             _hitResources.Clear();
+            _cleaveCandidates.Clear();
+            _nodesHit = 0;
             _previousDashPosition = _rb != null ? _rb.position : transform.position;
     
             if (_collider)
@@ -86,6 +95,7 @@ namespace ProgressiveSample
             if (!isOwner) return;
 
             DetectResources();
+            FinishResourceCleave();
             if (_rb)
                 _rb.linearVelocity = Vector3.zero;
     
@@ -129,14 +139,7 @@ namespace ProgressiveSample
             Vector3 dashVelocity = transform.forward * (DashSpeed * speedMultiplier);
             _rb.linearVelocity = new Vector3(dashVelocity.x, _rb.linearVelocity.y, dashVelocity.z);
 
-            Vector3 center = ProceduralWorldRings.Instance != null ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero;
-            Vector2 flatOff = new(_rb.position.x - center.x, _rb.position.z - center.z);
-            float maxR = BiomeRingCatalog.AccessibleRadius;
-            if (flatOff.sqrMagnitude > maxR * maxR)
-            {
-                flatOff = flatOff.normalized * maxR;
-                _rb.position = new Vector3(center.x + flatOff.x, _rb.position.y, center.z + flatOff.y);
-            }
+            PlayerMovement.ClampToWorldBoundary(_rb);
 
             DetectResources();
 
@@ -165,7 +168,8 @@ namespace ProgressiveSample
 
             // Swept capsule from previous frame to current position so fast dashes never tunnel past nodes
             var hits = Physics.OverlapCapsule(_previousDashPosition + yOffset, currentPos + yOffset, EffectiveHitRadius, mask);
-            _previousDashPosition = currentPos;
+            if (hits.Length > 1)
+                System.Array.Sort(hits, CompareDirectContacts);
 
             for (int i = 0; i < hits.Length; i++)
             {
@@ -175,31 +179,61 @@ namespace ProgressiveSample
                 var mineable = hit.GetComponentInParent<IMineable>();
                 if (mineable == null || !_hitResources.Add(mineable)) continue;
 
-                mineable.OnDashHit(this);
+                Vector3 contact = hit.transform.position;
+                var node = mineable as BaseMineable;
+                bool wood = node && node.resourceType == ResourceType.Wood;
+                if (node)
+                {
+                    if (_nodesHit >= PlayerUpgrades.ResourceNodesPerDash ||
+                        !node.DamageNode(damage, this, directHit: true, strikeFrom: _previousDashPosition))
+                        continue;
+                    _nodesHit++;
+                    if (node.resourceType == ResourceType.Copper)
+                    {
+                        _lastCopperHit = node;
+                        _lastCopperHitTime = Time.unscaledTime;
+                    }
+                }
+                else mineable.OnDashHit(this);
 
                 float baseShockRadius = PlayerUpgrades.ShockwaveRadius;
                 if (baseShockRadius > 0.05f)
-                    TriggerShockwaveCleave(hit.transform.position, baseShockRadius, mask);
+                    TriggerShockwaveCleave(contact, baseShockRadius, mask, wood);
             }
+            _previousDashPosition = currentPos;
         }
 
-        private void TriggerShockwaveCleave(Vector3 origin, float baseRadius, int resourceMask)
+        private int CompareDirectContacts(Collider a, Collider b)
+        {
+            Vector3 from = _previousDashPosition + Vector3.up * 0.65f;
+            return a.bounds.SqrDistance(from).CompareTo(b.bounds.SqrDistance(from));
+        }
+
+        private void TriggerShockwaveCleave(Vector3 origin, float baseRadius, int resourceMask, bool hitWood)
         {
             float effectiveRadius = baseRadius * ResearchManager.ShockwaveRadiusMultiplier;
-            int aoeDamage = Mathf.Max(1, Mathf.RoundToInt(damage * ResearchManager.ShockwaveDamageMultiplier));
+            if (hitWood) effectiveRadius = Mathf.Min(effectiveRadius, MaxWoodShockRadius);
 
-            var nearby = Physics.OverlapSphere(origin + Vector3.up * 0.65f, effectiveRadius, resourceMask);
+            Vector3 center = origin + Vector3.up * 0.65f;
+            var nearby = Physics.OverlapSphere(center, effectiveRadius, resourceMask);
             for (int i = 0; i < nearby.Length; i++)
             {
                 var col = nearby[i];
                 if (col == null) continue;
                 var extra = col.GetComponentInParent<IMineable>();
-                if (extra == null || !_hitResources.Add(extra)) continue;
-
-                if (extra is BaseMineable baseMineable)
-                    baseMineable.ApplyDamage(aoeDamage, this);
-                else
-                    extra.OnDashHit(this);
+                if (extra == null || _hitResources.Contains(extra)) continue;
+                if (extra is BaseMineable node)
+                {
+                    if (_nodesHit < PlayerUpgrades.ResourceNodesPerDash)
+                    {
+                        float distanceSquared = col.bounds.SqrDistance(center);
+                        if (node.resourceType != ResourceType.Wood || distanceSquared <= MaxWoodShockRadius * MaxWoodShockRadius)
+                            _cleaveCandidates.Add((node, distanceSquared));
+                    }
+                    continue;
+                }
+                _hitResources.Add(extra);
+                extra.OnDashHit(this);
             }
 
             if (Time.time - _lastShockwaveFxTime >= 0.08f)
@@ -208,6 +242,19 @@ namespace ProgressiveSample
                 ShockwaveRingFx.Spawn(new Vector3(origin.x, 0.25f, origin.z), effectiveRadius);
                 ProceduralAudioBank.PlayShockwave();
                 PlayerCamera.TriggerShake(0.20f, 0.18f);
+            }
+        }
+
+        private void FinishResourceCleave()
+        {
+            // Direct contacts along the entire dash have priority over nearby shockwave targets.
+            if (_cleaveCandidates.Count == 0 || _nodesHit >= PlayerUpgrades.ResourceNodesPerDash) return;
+            _cleaveCandidates.Sort((a, b) => a.distanceSquared.CompareTo(b.distanceSquared));
+            int cleaveDamage = Mathf.Max(1, Mathf.RoundToInt(damage * ResearchManager.ShockwaveDamageMultiplier));
+            foreach (var (node, _) in _cleaveCandidates)
+            {
+                if (!node || !_hitResources.Add(node) || !node.DamageNode(cleaveDamage, this, directHit: false)) continue;
+                if (++_nodesHit >= PlayerUpgrades.ResourceNodesPerDash) break;
             }
         }
     }
