@@ -9,67 +9,91 @@ namespace ProgressiveSample
     {
         private sealed class MaterialPage
         {
+            public ResourceType Material;
             public GameObject Root;
             public Button[] Stops;
             public TMP_Text Recipe, Stock, Destination, Action, Progress, Bearing;
         }
 
-        private MaterialPage _coilPage, _ingotPage, _openPage;
-        private Button _journalCoilLink, _journalIngotLink;
+        private MaterialPage _coilPage, _ingotPage, _capacitorPage, _openPage;
+        private Button _journalCoilLink, _journalIngotLink, _journalCapacitorLink;
         private bool _returnToOpenJournal, _returnAtlas, _returnSide;
         private int _returnRing, _materialStop;
 
         public void ShowCopperCoil() => ShowMaterial(ResourceType.Copper);
         public void ShowGoldIngot() => ShowMaterial(ResourceType.Gold);
+        public void ShowPhotonicCapacitor() => ShowMaterial(ResourceType.Crystal);
+
+        private static bool MaterialUnlocked(ResourceType material) => material switch
+        {
+            ResourceType.Copper => ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked,
+            ResourceType.Gold => GoldExpedition.Instance && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked,
+            ResourceType.Crystal => CrystalExpedition.Instance && GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked,
+            _ => false
+        };
 
         private void ShowMaterial(ResourceType material)
         {
-            if (material == ResourceType.Gold ? !CopperExpedition.Instance || !CopperExpedition.Instance.GoldUnlocked :
-                !ForestExpedition.Instance || !ForestExpedition.Instance.CopperUnlocked) return;
+            if (!MaterialUnlocked(material)) return;
             _returnToOpenJournal = IsOpen && _openPage == null;
             _returnRing = _selectedRing;
             _returnAtlas = _atlas;
             _returnSide = _side;
-            _materialStop = 1; // Both cards open at the current producer.
+            _materialStop = 1; // Open at the working machine.
             Open(false, material);
         }
 
         internal static Button CreateMaterialLink(Transform parent, float top, ResourceType material)
         {
-            bool gold = material == ResourceType.Gold;
-            var link = CreateButton(parent, gold ? "Fișa lingoului" : "Fișa bobinei", gold ? "Lingou ›" : "Bobină ›",
-                Vector2.one, Vector2.one, Vector2.one, new Vector2(-10f, -top), new Vector2(102f, 30f), WorkshopUI.Raised, out var label);
+            var (name, caption, width) = material switch
+            {
+                ResourceType.Crystal => ("Fișa condensatorului", "Condensator ›", 146f),
+                ResourceType.Gold => ("Fișa lingoului", "Lingou ›", 102f),
+                _ => ("Fișa bobinei", "Bobină ›", 102f)
+            };
+            var link = CreateButton(parent, name, caption, Vector2.one, Vector2.one, Vector2.one,
+                new Vector2(-10f, -top), new Vector2(width, 30f), WorkshopUI.Raised, out var label);
             Stretch(label.rectTransform, 33, 0, -4, 0);
             label.fontSize = 17;
             label.color = WorkshopUI.Cream;
-            var icon = AddMaterialIcon(link.transform, gold);
+            var icon = AddMaterialIcon(link.transform, material);
             SetRect(icon, Vector2.up, Vector2.up, new Vector2(4, -29), new Vector2(34, 0));
             link.onClick.AddListener(() => Instance?.ShowMaterial(material));
             return link;
         }
 
-        private static RectTransform AddMaterialIcon(Transform parent, bool gold)
+        private static RectTransform AddMaterialIcon(Transform parent, ResourceType material)
         {
-            var go = new GameObject(gold ? "Lingou ștanțat" : "Bobină de sârmă", typeof(RectTransform), typeof(CanvasRenderer),
-                gold ? typeof(GoldIngotIcon) : typeof(CopperCoilIcon));
+            var (name, icon) = material switch
+            {
+                ResourceType.Crystal => ("Celulă fotonică", typeof(PhotonicCapacitorIcon)),
+                ResourceType.Gold => ("Lingou ștanțat", typeof(GoldIngotIcon)),
+                _ => ("Bobină de sârmă", typeof(CopperCoilIcon))
+            };
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), icon);
             go.transform.SetParent(parent, false);
             return (RectTransform)go.transform;
         }
 
-        private MaterialPage BuildMaterialPage(Transform window, bool gold)
+        private MaterialPage BuildMaterialPage(Transform window, ResourceType material)
         {
-            var page = new MaterialPage();
-            page.Root = Panel(window, gold ? "Fișa lingoului de aur" : "Fișa bobinei de cupru", 748, 70, 456, 564, WorkshopUI.Panel);
+            var page = new MaterialPage { Material = material };
+            var (name, workshop, part, labels) = material switch
+            {
+                ResourceType.Crystal => ("Fișa condensatorului fotonic", "Atelierul fotonic", "Condensator fotonic", new[] { "Fațete", "Încărcare", "Turn" }),
+                ResourceType.Gold => ("Fișa lingoului de aur", "Atelierul aurifer", "Lingou de aur", new[] { "Zăcământ", "Turnătorie", "Conductor" }),
+                _ => ("Fișa bobinei de cupru", "Atelierul de cupru", "Bobină de cupru", new[] { "Filon", "Producție", "Circuit", "Pană" })
+            };
+            page.Root = Panel(window, name, 748, 70, 456, 564, WorkshopUI.Panel);
             var parent = page.Root.transform;
-            Label(parent, "Categorie", gold ? "Atelierul aurifer" : "Atelierul de cupru", 24, 19, 400, 26, 17, WorkshopUI.Mint, true);
-            var title = Label(parent, "Titlu", gold ? "Lingou de aur" : "Bobină de cupru", 24, 47, 408, 48, 34, WorkshopUI.Cream);
+            Label(parent, "Categorie", workshop, 24, 19, 400, 26, 17, WorkshopUI.Mint, true);
+            var title = Label(parent, "Titlu", part, 24, 47, 408, 48, 34, WorkshopUI.Cream);
             title.font = WorkshopUI.JournalFont;
             var specimen = Panel(parent, "Piesă și stoc", 16, 104, 424, 104, WorkshopUI.Ink);
-            SetRect(AddMaterialIcon(specimen.transform, gold), TopLeft, TopLeft, new Vector2(15, -98), new Vector2(115, -6));
+            SetRect(AddMaterialIcon(specimen.transform, material), TopLeft, TopLeft, new Vector2(15, -98), new Vector2(115, -6));
             page.Recipe = Label(specimen.transform, "Producție", "", 136, 22, 275, 31, 22, WorkshopUI.Cream, true);
             page.Stock = Label(specimen.transform, "Stoc", "", 136, 57, 275, 29, 18, WorkshopUI.Mint);
 
-            string[] labels = gold ? new[] { "Zăcământ", "Turnătorie", "Conductor" } : new[] { "Filon", "Producție", "Circuit", "Pană" };
             page.Stops = new Button[labels.Length];
             float width = 428f / labels.Length;
             for (int i = 0; i < labels.Length; i++)
@@ -109,6 +133,7 @@ namespace ProgressiveSample
             _openPage = page;
             _coilPage.Root.SetActive(page == _coilPage);
             _ingotPage.Root.SetActive(page == _ingotPage);
+            _capacitorPage.Root.SetActive(page == _capacitorPage);
             _journalPanel.SetActive(page == null);
             _mapKeyLabel.text = page == null ? "Misiune" : "Reper";
         }
@@ -116,10 +141,18 @@ namespace ProgressiveSample
         private void RefreshMaterialPage(PlayerSuck player)
         {
             var page = _openPage;
-            bool gold = page == _ingotPage;
             var econ = EconomyManager.Instance;
             MissionObjective mission;
-            if (gold)
+            if (page == _capacitorPage)
+            {
+                mission = CrystalCapacitorRoute.Read((CapacitorStop)_materialStop, player);
+                page.Recipe.text = $"{EconomyManager.CrystalPerCapacitor} cristale / piesă";
+                page.Stock.text = $"În stoc · {MachineStatus.Quantity(econ.PhotonicCapacitors)} " +
+                    (econ.PhotonicCapacitors == 1 ? "condensator" : "condensatoare");
+                page.Stops[(int)CapacitorStop.Tower].GetComponentInChildren<TMP_Text>().text =
+                    CrystalCapacitorRoute.TowerLabel(CrystalExpedition.Instance);
+            }
+            else if (page == _ingotPage)
             {
                 mission = GoldIngotRoute.Read((GoldIngotStop)_materialStop, player);
                 page.Recipe.text = econ.GoldDrillBuilt ? $"1 lingou / {EconomyManager.GoldDrillSecondsPerIngot:0} s" :
@@ -156,7 +189,10 @@ namespace ProgressiveSample
             Style(_route, !_atlas);
             Style(_planet, _atlas);
             Vector2 origin = Plane(ProceduralWorldRings.Instance ? ProceduralWorldRings.Instance.WorldCenter : Vector3.zero);
-            Draw(player.transform, origin, Plane(from) - origin, Plane(mission.Position) - origin, mission, default, false, mission.Ring);
+            bool pair = page == _capacitorPage && _materialStop != (int)CapacitorStop.Facets &&
+                CrystalExpedition.Instance.InstalledTowers < CrystalExpedition.TowerCount;
+            var other = pair ? CrystalCapacitorRoute.Read(_materialStop == (int)CapacitorStop.Charge ? CapacitorStop.Tower : CapacitorStop.Charge, player) : default;
+            Draw(player.transform, origin, Plane(from) - origin, Plane(mission.Position) - origin, mission, other, pair, mission.Ring, frameBoth: pair);
         }
     }
 }

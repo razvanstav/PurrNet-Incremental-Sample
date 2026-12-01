@@ -20,7 +20,7 @@ namespace ProgressiveSample
         private GameObject _overlay, _actionPanel, _pinLabel;
         private Button _route, _planet, _sideButton;
         private TMP_Text _chapter, _title, _story, _actionHeading, _action, _progress, _landmark;
-        private TMP_Text _expedition, _frontier, _scale, _pinText, _otherText;
+        private TMP_Text _expedition, _frontier, _scale, _pinText, _otherText, _linkedPinText;
         private TMP_Text _mapKeyLabel;
         private Material _ink;
         private Image _plot, _legendPin;
@@ -73,7 +73,7 @@ namespace ProgressiveSample
             if (CoreVictoryUI.BlocksGameInput || !PlayerSuck.LocalInstance) return;
             if (!_overlay) Build();
             if (!_overlay) return;
-            SetMaterialView(material switch { ResourceType.Copper => _coilPage, ResourceType.Gold => _ingotPage, _ => null });
+            SetMaterialView(material switch { ResourceType.Copper => _coilPage, ResourceType.Gold => _ingotPage, ResourceType.Crystal => _capacitorPage, _ => null });
             _selectedRing = 0;
             _atlas = false;
             _side = followField && ExpeditionJournal.TryGetCurrent(out var main) && ExpeditionJournal.TryGetLocalAlternative(main, out _);
@@ -148,11 +148,10 @@ namespace ProgressiveSample
             _terrain = trees.GetComponent<MissionMapTerrain>();
             Label(chart.transform, "Nord", "N", 14, 10, 28, 27, 16, WorkshopUI.Cream, true);
             _scale = Label(chart.transform, "Scară", "", 15, 333, 158, 30, 15, WorkshopUI.Cream);
-            _pinLabel = Panel(chart.transform, "Nume reper", 0, 0, 150, 25, WorkshopUI.Ink);
-            _pinLabel.GetComponent<Image>().raycastTarget = false;
-            _pinText = CreateText(_pinLabel.transform, "Reper", "", 15, TextAlignmentOptions.Center);
-            _pinText.color = Pin;
-            Stretch(_pinText.rectTransform, 7, 0, -7, 0);
+            _pinText = ChartLabel(chart.transform, "Nume reper", Pin);
+            _pinLabel = _pinText.transform.parent.gameObject;
+            _linkedPinText = ChartLabel(chart.transform, "Reper asociat", WorkshopUI.Honey);
+            _linkedPinText.transform.parent.gameObject.SetActive(false);
 
             Mark(left.transform, 28, WorkshopUI.Mint, 35, 3, 10);
             Mark(left.transform, 32, WorkshopUI.Mint, -35, 3, 10);
@@ -195,10 +194,12 @@ namespace ProgressiveSample
                 else { _side = true; _atlas = false; Refresh(); }
             });
             _otherText = _sideButton.GetComponentInChildren<TMP_Text>();
-            _coilPage = BuildMaterialPage(win.transform, false);
-            _ingotPage = BuildMaterialPage(win.transform, true);
+            _coilPage = BuildMaterialPage(win.transform, ResourceType.Copper);
+            _ingotPage = BuildMaterialPage(win.transform, ResourceType.Gold);
+            _capacitorPage = BuildMaterialPage(win.transform, ResourceType.Crystal);
             _journalCoilLink = CreateMaterialLink(right.transform, 16, ResourceType.Copper);
             _journalIngotLink = CreateMaterialLink(right.transform, 16, ResourceType.Gold);
+            _journalCapacitorLink = CreateMaterialLink(right.transform, 16, ResourceType.Crystal);
         }
 
         private void CloseGuide()
@@ -224,10 +225,7 @@ namespace ProgressiveSample
             var player = PlayerSuck.LocalInstance;
             if (_openPage != null)
             {
-                bool materialAvailable = _openPage == _ingotPage
-                    ? GoldExpedition.Instance && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked
-                    : ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked;
-                if (materialAvailable && player && EconomyManager.Instance)
+                if (MaterialUnlocked(_openPage.Material) && player && EconomyManager.Instance)
                 {
                     RefreshMaterialPage(player);
                     return;
@@ -240,6 +238,7 @@ namespace ProgressiveSample
                 _materialPortrait.enabled = false;
                 _journalCoilLink.gameObject.SetActive(false);
                 _journalIngotLink.gameObject.SetActive(false);
+                _journalCapacitorLink.gameObject.SetActive(false);
                 _title.text = "Se caută semnalul atelierului…";
                 _actionPanel.SetActive(false);
                 _sideButton.gameObject.SetActive(false);
@@ -260,9 +259,12 @@ namespace ProgressiveSample
             _journalCoilLink.gameObject.SetActive(showCoil);
             bool showIngot = ring == 3 && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked;
             _journalIngotLink.gameObject.SetActive(showIngot);
-            ((RectTransform)_journalCoilLink.transform).anchoredPosition = new Vector2(showIngot ? -118f : -10f, -16f);
-            _chapter.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, showIngot && showCoil ? 205f : 325f);
-            _materialPortrait.enabled = !showCoil && !showIngot;
+            bool showCapacitor = ring == 4 && GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked;
+            _journalCapacitorLink.gameObject.SetActive(showCapacitor);
+            ((RectTransform)_journalCoilLink.transform).anchoredPosition = new Vector2(showIngot ? -118f : showCapacitor ? -162f : -10f, -16f);
+            _chapter.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
+                showCoil && showIngot ? 205f : showCoil && showCapacitor ? 164f : showCapacitor ? 271f : 325f);
+            _materialPortrait.enabled = !showCoil && !showIngot && !showCapacitor;
             _materialPortrait.uvRect = WorkshopUI.SpecimenTile(BiomeRingCatalog.GetByIndex(ring - 1).ResourceType);
             int unlocked = ExpeditionJournal.UnlockedRing;
             bool won = CoreExpedition.Instance && CoreExpedition.Instance.Won;
@@ -344,40 +346,69 @@ namespace ProgressiveSample
         }
 
         private void Draw(Transform player, Vector2 origin, Vector2 position, Vector2 target,
-            MissionObjective mission, MissionObjective other, bool hasOther, int ring)
+            MissionObjective mission, MissionObjective other, bool hasOther, int ring, bool frameBoth = false)
         {
             Vector2 size = _plot.rectTransform.rect.size;
             if (size.x <= 0 || size.y <= 0 || !_ink) return;
             float range = BiomeRingCatalog.WorldOuterRadius * 1.12f;
             Vector2 center = Vector2.zero;
+            Vector2 otherTarget = Plane(other.Position) - origin;
             if (!_atlas)
             {
-                Vector2 delta = mission.HasTarget ? target - position : Vector2.zero;
-                center = position + delta * .5f;
-                range = Mathf.Max(25f, Mathf.Abs(delta.y) * .68f, Mathf.Abs(delta.x) * .68f * size.y / size.x);
+                var end = mission.HasTarget ? target : position;
+                var low = Vector2.Min(position, end);
+                var high = Vector2.Max(position, end);
+                if (frameBoth && other.HasTarget)
+                {
+                    low = Vector2.Min(low, otherTarget);
+                    high = Vector2.Max(high, otherTarget);
+                }
+                center = (low + high) * .5f;
+                var span = high - low;
+                range = Mathf.Max(25f, span.y * .68f, span.x * .68f * size.y / size.x);
             }
             float units = range * 2f / size.y;
             Vector2 playerPoint = (position - center) / units;
             Vector2 targetPoint = (target - center) / units;
-            Vector2 sparePoint = (Plane(other.Position) - origin - center) / units;
+            Vector2 sparePoint = (otherTarget - center) / units;
             _ink.SetVector("_View", new Vector4(center.x, center.y, units, _atlas ? ring : 0));
             float grid = GridMeters(units * 60f);
             _ink.SetVector("_Chart", new Vector4(size.x, size.y, grid, BiomeRingCatalog.AccessibleRadius));
             _ink.SetVector("_Robot", new Vector4(playerPoint.x, playerPoint.y, player.forward.x, player.forward.z));
             _ink.SetVector("_Destination", new Vector4(targetPoint.x, targetPoint.y, mission.HasTarget ? 1f : 0f, _side ? 1f : 0f));
             _ink.SetVector("_Secondary", new Vector4(sparePoint.x, sparePoint.y, hasOther && other.HasTarget ? 1f : 0f, 0f));
-            _terrain.Place(origin + center, units, !_atlas, playerPoint, targetPoint);
+            _terrain.Place(origin + center, units, !_atlas, playerPoint, targetPoint, frameBoth && other.HasTarget ? sparePoint : (Vector2?)null);
             _scale.text = $"Caroiaj   {grid:0} m";
             bool label = !_atlas && mission.HasTarget && !string.IsNullOrEmpty(mission.Landmark);
             _pinLabel.SetActive(label);
-            if (!label) return;
-            _pinText.text = mission.Landmark;
-            var pin = (RectTransform)_pinLabel.transform;
-            float width = Mathf.Clamp(_pinText.preferredWidth + 18f, 80f, size.x - 20f);
+            Rect primary = label ? PlaceChartLabel(_pinText, mission.Landmark, size, targetPoint, true) : default;
+            bool linked = !_atlas && frameBoth && other.HasTarget;
+            _linkedPinText.transform.parent.gameObject.SetActive(linked);
+            if (linked) PlaceChartLabel(_linkedPinText, other.Landmark, size, sparePoint, false, primary);
+        }
+
+        private static TMP_Text ChartLabel(Transform chart, string name, Color color)
+        {
+            var panel = Panel(chart, name, 0, 0, 150, 25, WorkshopUI.Ink);
+            panel.GetComponent<Image>().raycastTarget = false;
+            var text = CreateText(panel.transform, "Reper", "", 15, TextAlignmentOptions.Center);
+            text.color = color;
+            Stretch(text.rectTransform, 7, 0, -7, 0);
+            return text;
+        }
+
+        private static Rect PlaceChartLabel(TMP_Text text, string name, Vector2 size, Vector2 point, bool above, Rect avoid = default)
+        {
+            text.text = name;
+            var pin = (RectTransform)text.transform.parent;
+            float width = Mathf.Clamp(text.preferredWidth + 18f, 80f, size.x - 20f);
             pin.sizeDelta = new Vector2(width, 25);
-            float left = Mathf.Clamp(size.x * .5f + targetPoint.x - width * .5f, 6, size.x - width - 6);
-            float top = Mathf.Clamp(size.y * .5f - targetPoint.y - 39f, 4f, size.y - 31f);
+            float left = Mathf.Clamp(size.x * .5f + point.x - width * .5f, 6, size.x - width - 6);
+            float top = Mathf.Clamp(size.y * .5f - point.y + (above ? -39f : 12f), 4f, size.y - 31f);
+            if (avoid.Overlaps(new Rect(left, top, width, 25)))
+                top = avoid.yMax + 28f < size.y ? avoid.yMax + 3f : avoid.yMin - 28f;
             pin.anchoredPosition = new Vector2(left, -top);
+            return new Rect(left, top, width, 25);
         }
 
         private static float GridMeters(float distance)

@@ -9,7 +9,7 @@ namespace ProgressiveSample
             ("Lemnul din poiană", "Taie un copac și strânge lemnul cu clic dreapta.", "Copac de tăiat"),
             ("Vâna de cupru", "Sparge un filon de cupru și aspiră minereul.", "Filon de cupru"),
             ("Aur din pietriș", "Caută pietriș aurifer cu [V].", "Filon de aur"),
-            ("Fațetele cavernei", "Desprinde cristalele din rocă și adună cioburile.", "Filon de cristal"),
+            ("Fațetele cavernei", "Aprinde o fațetă cu [V].", "Filon de cristal"),
             ("Urme de impact", "Sparge o bucată de meteorit și aspiră fragmentele.", "Meteorit"),
             ("Materia din Miez", "Deschide un zăcământ și aspiră materia cuantică.", "Zăcământ cuantic")
         };
@@ -54,6 +54,7 @@ namespace ProgressiveSample
                 var node = _nearby[i].GetComponentInParent<BaseMineable>();
                 if (!node || !node.isActiveAndEnabled || node.currentHealth <= 0 || node.resourceType != area.ResourceType) continue;
                 if (area.ResourceType == ResourceType.Gold && !node.CanPanGold) continue;
+                if (area.ResourceType == ResourceType.Crystal && !node.CanHarvestAutomatically) continue;
                 Vector3 position = node.transform.position;
                 float distance = (position - from).sqrMagnitude;
                 if (distance > nearest || BiomeRingCatalog.GetAtPosition(position).RingNumber != area.RingNumber) continue;
@@ -105,6 +106,13 @@ namespace ProgressiveSample
                 return new MissionObjective(area.RingNumber, work.title, story, action, receiverName, receiver, progress);
             }
             var prospect = type == ResourceType.Gold ? GoldExpedition.Instance?.Prospecting : null;
+            if (type == ResourceType.Crystal && CrystalExpedition.Instance && CrystalExpedition.Instance.Refraction is {} light)
+            {
+                var ore = light.Deposit ? light.Deposit : FindDeposit(area, from);
+                return new MissionObjective(area.RingNumber, work.title, story, light.Instruction,
+                    light.Deposit ? "Fațeta luminată" : work.landmark, light.Deposit ? light.Marker : ore ? ore.transform.position : (Vector3?)null,
+                    load, light.Deposit ? light.Progress : load);
+            }
             var node = type == ResourceType.Copper ? player.WorkedCopperVein : prospect?.Deposit;
             if (!node) node = FindDeposit(area, from);
             if (type == ResourceType.Copper)

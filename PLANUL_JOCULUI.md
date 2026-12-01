@@ -46,9 +46,11 @@ Două probe anterioare, cu rucsac de 14 locuri, galerii de 1.800 și 5.000 Cu ș
 
 ### IV. Lași aurul pe automat și construiești o rețea de lasere
 
-1. Duci **5 cristale** la terminalul de la **688 m**. După 3 secunde ai primul **condensator fotonic**. Cu `G` pornești sonda auriferă la vechiul releu de aur și montezi releul mobil de cristal. Sonda livrează **un lingou la 8 secunde**. Pădurea și cariera își continuă producția.
+1. Lângă un cristal apeși `V` și urmezi raza până la rombul de pe sol. Trei alinieri crapă același filon cu puterea a trei lovituri de Impact. Dacă mai are viață, raza schimbă sensul. Aspiri cioburile cu clic dreapta și duci **5 cristale** la terminalul de la **688 m**. După 3 secunde ai primul **condensator fotonic**. Cu `G` pornești sonda auriferă la vechiul releu de aur și montezi releul mobil de cristal. Sonda livrează **un lingou la 8 secunde**.
 2. Instalezi prin dash trei turnuri fixe. Fiecare trimite **două cristale la 8 secunde** direct la presă. La **785 m** plătești **135 de condensatoare și 42 de lingouri**. La **910 m** plătești **410 și 115** și pornești lentila care scurtează ciclul presei de la 3 la **1,8 secunde**. La **1.035 m** plătești **1.350 și 225** și închizi circuitul. Presa procesează în total **9.475 de cristale** pentru cele trei construcții. Cu primul condensator al sondei, totalul ajunge la **9.480 de cristale**.
 3. Hidra are trei capete. Urmărești fațeta și cercul de lumină de pe sol, lovești prin dash, apoi schimbi direcția când lumina trece la alt cap. După **12 lovituri corecte** se deschide Centura de Impact. Timpul de **46:09** până la primul meteorit a fost măsurat cu facturile anterioare, de 90, 270 și 900 de condensatoare.
+
+Cu **Alt + clic pe Condensator** sau **K → Cristal → Condensator**, harta arată împreună locașul de încărcare și soclul următorului turn. Poți selecta traseul spre oricare dintre ele sau fațeta activă. Reperul presei se mută abia la terminarea șantierului, iar după al treilea turn harta arată capul luminat al Hidrei.
 
 ### V. Aprovizionezi expediția spre Miez
 

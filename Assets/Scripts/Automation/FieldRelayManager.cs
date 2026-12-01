@@ -55,6 +55,7 @@ namespace ProgressiveSample
         public Vector3 QuarryRelayPosition => _quarryRelay?.Position ?? Vector3.zero;
         public Vector3 GoldRelayPosition => _goldRelay?.Position ?? (GoldExpedition.Instance != null ? GoldExpedition.Instance.GoldEntryPosition : Vector3.zero);
         internal Vector3? GoldCastingPosition => _goldRelay?.Process?.CastingPosition;
+        internal Vector3? CrystalChargingPosition => _crystalRelay?.Process?.ChargingPosition;
         internal Vector3? GoldDrillPosition => _goldDrill ? _goldDrill.transform.position : (Vector3?)null;
         public Vector3 CrystalRelayPosition => _crystalRelay?.Position ?? (CrystalExpedition.Instance != null ? CrystalExpedition.Instance.CrystalEntryPosition : Vector3.zero);
         public int ActiveRelayCount => _relays.Count - (QuarryRelayBuilt ? 1 : 0) - (_goldRelay != null ? 1 : 0) - (_crystalRelay != null ? 1 : 0);
@@ -379,15 +380,15 @@ namespace ProgressiveSample
                 halo = AddPart("EnergyHalo", root.transform, ProceduralMeshKit.GetPylonHaloMesh(), glowMat,
                 new Vector3(0f, 2.35f, 0f), new Vector3(1.15f, 0.65f, 1.15f));
             }
-            Transform focusLens = null;
+            Transform focusLens = null, compactSocket = null;
             if (photonic && !workshop)
             {
                 var platen = AddPart("Presa de condensatori", root.transform, ProceduralMeshKit.GetChassisMesh(), steelMat,
                     new Vector3(1.24f, 0, 0), new Vector3(.73f, .72f, .73f));
                 AddPart("Cavitate optică", platen, ProceduralMeshKit.GetHopperMesh(), glowMat,
                     Vector3.up * .74f, Vector3.one * .72f);
-                AddPart("Lentilă", platen, ProceduralMeshKit.GetCrystalMesh(), glowMat,
-                    Vector3.up * 1.3f, Vector3.one * 1.28f);
+                compactSocket = AddPart("Contactul presei", root.transform, ProceduralMeshKit.GetCoinMesh(), steelMat,
+                    root.transform.InverseTransformPoint(platen.TransformPoint(Vector3.up * 1.2f)), Vector3.one);
                 var lensMat = MaterialPalette.Get(new Color(.32f, .84f, 1f), .85f, .2f, new Color(.13f, .72f, .95f));
                 focusLens = AddPart("Lentilă de focalizare", platen, ProceduralMeshKit.GetPylonHaloMesh(), lensMat,
                     Vector3.up * 1.85f, new Vector3(.84f, .85f, .84f));
@@ -421,7 +422,7 @@ namespace ProgressiveSample
                 Crystal = crystal,
                 Halo = halo,
                 Intake = intake,
-                Process = workshop || quarry || gold ? new WorkshopProcessArt(root.transform, workshopType) : null,
+                Process = quarry || gold || photonic ? new WorkshopProcessArt(root.transform, workshopType, compactSocket) : null,
                 FocusLens = focusLens,
                 GlowMat = glowMat,
                 WorkshopFootprint = workshop ? RelayWorkshopArt.Footprint(worldPos, workshopType) : null,
@@ -453,11 +454,11 @@ namespace ProgressiveSample
             if (node == _crystalRelay)
             {
                 string action = econ.GoldDrillBuilt ? "G · Mută" : "";
-                bool pressing = econ.CrystalOre >= EconomyManager.CrystalPerCapacitor;
+                bool pressing = econ.IsChargingCapacitor;
                 string detail = $"Cristal {MachineStatus.Quantity(econ.CrystalOre)} · Condensatoare {MachineStatus.Quantity(econ.PhotonicCapacitors)}";
                 if (econ.PhotonicCapacitors == int.MaxValue)
                     return new MachineStatus("Presă fotonică", action, "Stoc de ieșire plin", detail, MachineStatus.Warning);
-                var progress = (float)(econ.CaptureCrystalIndustry().pressSeconds / EconomyManager.CapacitorSeconds);
+                var progress = econ.CapacitorCharge;
                 return pressing
                     ? new MachineStatus("Presă fotonică", action, $"Presează · {econ.CapacitorCycleSeconds:0.#} s/ciclu", detail,
                         new Color32(218, 183, 255, 255), progress)

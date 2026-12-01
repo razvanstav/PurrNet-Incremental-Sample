@@ -77,7 +77,8 @@ namespace ProgressiveSample
                 }
                 art.AddExposedMineral(type, variant);
                 if (rich) art.AddSurveyMarks(type);
-                Shapes[kind, meshIndex] = art.Bake($"Zăcământ {type} {variant + 1}", keepReadable: type == ResourceType.Copper);
+                Shapes[kind, meshIndex] = art.Bake($"Zăcământ {type} {variant + 1}",
+                    keepReadable: type == ResourceType.Copper || type == ResourceType.Crystal);
             }
             Render(node, Shapes[kind, meshIndex], layer);
             if (type != ResourceType.CoreMatter) return;

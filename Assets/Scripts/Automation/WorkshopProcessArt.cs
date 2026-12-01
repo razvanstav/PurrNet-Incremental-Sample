@@ -9,14 +9,17 @@ namespace ProgressiveSample
         private readonly Transform _tool, _work;
         private readonly Transform _spool;
         private readonly Transform _casting, _ingot;
+        private readonly Transform _chargingCell, _dielectric, _chargedCell;
         internal Vector3? CastingPosition => _casting ? _casting.position : (Vector3?)null;
+        internal Vector3? ChargingPosition => _chargingCell ? _chargingCell.position : (Vector3?)null;
         private readonly Vector3 _toolHome, _workHome;
         private float _lastPhase = -1;
 
-        internal WorkshopProcessArt(Transform parent, ResourceType type)
+        internal WorkshopProcessArt(Transform parent, ResourceType type, Transform compactSocket = null)
         {
             _type = type;
-            (_tool, _work) = RelayWorkshopArt.ProcessTools(parent,type);
+            if (compactSocket) _work = compactSocket;
+            else (_tool, _work) = RelayWorkshopArt.ProcessTools(parent,type);
             if (type == ResourceType.Copper)
             {
                 _spool = RelayWorkshopArt.CopperSpool(_tool, Vector3.zero);
@@ -30,7 +33,19 @@ namespace ProgressiveSample
                 _ingot = RelayWorkshopArt.GoldIngot(parent, new Vector3(-1.45f, .727f, -.61f));
                 _ingot.gameObject.SetActive(false);
             }
-            _toolHome = _tool.localPosition;
+            else if (type == ResourceType.Crystal)
+            {
+                _chargingCell = RelayWorkshopArt.CapacitorShell(_work, Vector3.zero);
+                _chargingCell.name = "Condensator la încărcare";
+                _dielectric = RelayWorkshopArt.CapacitorCore(_chargingCell);
+                var shelf = _work.localPosition + (compactSocket ? Vector3.right : Vector3.left) * .79f;
+                var tray = RelayWorkshopArt.CapacitorTray(parent, shelf);
+                _chargedCell = RelayWorkshopArt.CapacitorShell(tray, Vector3.zero);
+                _chargedCell.name = "Condensator încărcat";
+                RelayWorkshopArt.CapacitorCore(_chargedCell);
+                _chargedCell.gameObject.SetActive(false);
+            }
+            if (_tool) _toolHome = _tool.localPosition;
             _workHome = _work.localPosition;
         }
 
@@ -57,9 +72,12 @@ namespace ProgressiveSample
                 if (EconomyManager.RoutesToGoldMint(_type) && economy.GoldIngots < int.MaxValue && economy.GoldOre >= EconomyManager.GoldPerIngot)
                     phase = Mathf.Clamp01((float)(economy.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds));
             }
-            else if (_type == ResourceType.Crystal && EconomyManager.RoutesToCapacitorPress(_type) &&
-                     economy.PhotonicCapacitors < int.MaxValue && economy.CrystalOre >= EconomyManager.CrystalPerCapacitor)
-                phase = Mathf.Clamp01((float)(economy.CaptureCrystalIndustry().pressSeconds / EconomyManager.CapacitorSeconds));
+            else if (_type == ResourceType.Crystal)
+            {
+                bool stock = economy.PhotonicCapacitors > 0;
+                if (_chargedCell.gameObject.activeSelf != stock) _chargedCell.gameObject.SetActive(stock);
+                if (economy.IsChargingCapacitor) phase = economy.CapacitorCharge;
+            }
             if (Mathf.Approximately(phase,_lastPhase)) return;
             _lastPhase = phase;
             float stroke = Mathf.Sin(phase*Mathf.PI);
@@ -79,8 +97,8 @@ namespace ProgressiveSample
                     _casting.localScale = new Vector3(1f, fill, 1f);
                     break;
                 case ResourceType.Crystal:
-                    _tool.localPosition = _toolHome - Vector3.up*(.40f*stroke);
-                    _work.localRotation = Quaternion.Euler(0,phase*(WorkshopUI.ReducedMotion ? 72f : 216f),0);
+                    if (_tool) _tool.localPosition = _toolHome - Vector3.up * (WorkshopUI.ReducedMotion ? 0f : .14f * stroke);
+                    _dielectric.localScale = new Vector3(1f, phase, 1f);
                     break;
             }
         }
@@ -88,6 +106,36 @@ namespace ProgressiveSample
 
     internal sealed partial class RelayWorkshopArt
     {
+        internal static Transform CapacitorShell(Transform parent, Vector3 position) =>
+            Cast(parent, "Armături de condensator", ResourceType.Crystal, position, a =>
+            {
+                foreach (float y in new[] { .04f, .38f })
+                {
+                    a.Cylinder(a._iron, new(0, y - .035f, 0), new(0, y + .035f, 0), .25f, true);
+                    a.Cylinder(Brass, new(0, y, 0), new(0, y + .035f, 0), .28f, true);
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 pin = Quaternion.Euler(0, i * 120f, 0) * Vector3.forward * .205f;
+                    a.Cylinder(a._steel, pin + Vector3.up * .05f, pin + Vector3.up * .36f, .022f);
+                }
+                a.Cylinder(Brass, new(0,.40f,0), new(0,.46f,0), .071f);
+            });
+
+        internal static Transform CapacitorCore(Transform shell) =>
+            Cast(shell, "Dielectric luminos", ResourceType.Crystal, Vector3.up * .075f, a =>
+            {
+                var violet = MaterialPalette.Get(new Color32(190, 149, 255, 255), .66f, .2f, new Color(.52f, .25f, .90f));
+                a.Add(violet, ProceduralMeshKit.GetCrystalMesh(), Matrix4x4.Scale(new Vector3(.74f, .355f, .74f)));
+            });
+
+        internal static Transform CapacitorTray(Transform parent, Vector3 position) =>
+            Cast(parent, "Suport de ieșire", ResourceType.Crystal, position, a =>
+            {
+                a.Box(a._iron, Vector3.down * .07f, new(.68f, .14f, .62f));
+                a.Beam(a._steel, new(0,-.12f,0), new(.02f,-.89f,.15f), .12f, .13f);
+            });
+
         internal static Transform FurnaceBody(Transform parent)
         {
             Cast(parent, "Cuptor cu cămășuire", ResourceType.Copper, Vector3.zero, a =>
@@ -260,8 +308,7 @@ namespace ProgressiveSample
             });
             var optic = Cast(parent,"Prismă sub presă",type,new(-2.03f,1.03f,-.36f),a =>
             {
-                a.Add(Power,ProceduralMeshKit.GetCrystalMesh(),
-                    Matrix4x4.TRS(Vector3.up*.13f,Quaternion.identity,new Vector3(.61f,.41f,.61f)));
+                a.Cylinder(a._steel, Vector3.down * .05f, Vector3.zero, .32f, true);
             });
             return (press,optic);
         }

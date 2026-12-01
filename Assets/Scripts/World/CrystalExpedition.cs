@@ -28,10 +28,8 @@ namespace ProgressiveSample
         private CrystalExpeditionState _state = new();
         private Vector3 _center;
         private CrystalCavern _landmark;
-        private readonly Collider[] _nearby = new Collider[96];
-        private int _resourceMask;
+        internal CrystalRefraction Refraction { get; private set; }
         private BaseMineable _markedOre;
-        private float _nextScan;
         private float _nextHint;
         private float _nextFracture;
         private float _clearedAt = float.NegativeInfinity;
@@ -59,7 +57,7 @@ namespace ProgressiveSample
             Instance = this;
             var home = FindAnyObjectByType<Base>();
             if (home != null) _center = new Vector3(home.transform.position.x, 0, home.transform.position.z);
-            _resourceMask = 1 << ProceduralNodeFactory.ResolveResourceLayer();
+            Refraction = new CrystalRefraction(transform);
         }
         private void Start()
         {
@@ -69,9 +67,14 @@ namespace ProgressiveSample
         private void Update()
         {
             var player = PlayerSuck.LocalInstance;
+            Refraction.Tick(player, Open && player && InRing(player.transform.position));
             if (Open && player != null) _landmark?.Animate(player.transform.position, InstalledTowers, ActiveHead);
         }
-        private void OnDestroy() { if (Instance == this) Instance = null; }
+        private void OnDestroy()
+        {
+            Refraction?.Dispose();
+            if (Instance == this) Instance = null;
+        }
         private static float Distance(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
         private bool InRing(Vector3 position)
         {
@@ -106,26 +109,9 @@ namespace ProgressiveSample
         private Vector3 FindOre(Vector3 pos, bool drillBuilt)
         {
             if (!InRing(pos)) return CrystalEntryPosition;
-            var site = drillBuilt ? CurrentSitePosition : CrystalEntryPosition;
-            if (Distance(pos, site) > 40f) return site;
-            if (Time.time >= _nextScan)
-            {
-                _markedOre = null;
-                _nextScan = Time.time + .6f;
-                float nearest = float.MaxValue;
-                int count = Physics.OverlapSphereNonAlloc(pos, 32, _nearby, _resourceMask);
-                for (int i = 0; i < count; i++)
-                {
-                    if (!_nearby[i].TryGetComponent(out BaseMineable node) || node.resourceType != ResourceType.Crystal ||
-                        node.currentHealth <= 0 || !InRing(node.transform.position)) continue;
-                    float sqr = (pos - node.transform.position).sqrMagnitude;
-                    if (sqr >= nearest) continue;
-                    nearest = sqr;
-                    _markedOre = node;
-                }
-            }
-            if (_markedOre != null && _markedOre.isActiveAndEnabled && _markedOre.currentHealth > 0) return _markedOre.transform.position;
-            return _center + Quaternion.AngleAxis(1.7f, Vector3.up) * (pos - _center);
+            if (Refraction.Deposit) return Refraction.Marker;
+            _markedOre = FieldWork.FindDeposit(Ring, pos);
+            return _markedOre ? _markedOre.transform.position : drillBuilt ? CurrentSitePosition : CrystalEntryPosition;
         }
 
         private Vector3 Target(Task task, Vector3 position, bool drillBuilt)
@@ -172,9 +158,10 @@ namespace ProgressiveSample
             switch (task)
             {
                 case Task.Mine:
-                    return new MissionObjective(4, "Lumina din cristal", "Sub Obelisc ai găsit o cavernă cu trei turnuri stinse. Cristalele vor încărca primul condensator.",
-                        Distance(from, _center) <= 9f ? "Pleacă de la bază cu [4] și extrage cristal." : "Sparge cristalul și aspiră fragmentele.",
-                        _markedOre && _markedOre.transform.position == point ? "Filon de cristal" : "Caverna de cristal", point, stock, cargo,
+                    return new MissionObjective(4, "Lumina din cristal", "Sub Obelisc dorm trei turnuri. Urmează lumina pe trei fațete ale unui cristal ca să-l crapi. Aspiră cioburile pentru presă.",
+                        Distance(from, _center) <= 9f ? "Intră în cavernă cu [4]." : Refraction.Instruction,
+                        Refraction.Deposit ? "Fațeta luminată" : _markedOre && _markedOre.transform.position == point ? "Filon de cristal" : "Caverna de cristal",
+                        point, stock, Refraction.Deposit ? Refraction.Progress : cargo,
                         availableAtWorkshop: Distance(from, _center) <= 9f);
                 case Task.Deposit:
                     return new MissionObjective(4, "Fragmente pentru presă", "Presa adună lumina cristalelor în condensatoare. Releul o aprovizionează direct de pe teren.",
@@ -191,9 +178,12 @@ namespace ProgressiveSample
                     return new MissionObjective(4, InstalledTowers switch { 0 => "Prima rază", 1 => "Al doilea turn", _ => "Lumina spre Hidră" },
                         "Turnurile conduc lumina prin cavernă. Când termini al treilea turn, caută capul Hidrei pe care cade raza.",
                         "Montează turnul la soclul marcat [Spațiu].", "Soclul turnului", point, stock);
-                default:
+                case Task.Refract:
                     return new MissionObjective(4, "Hidra prismatică", "Lumina sare de pe un cap pe altul. Numai fațeta luminată conduce lovitura prin cristal.",
                         "Lovește capul luminat cu [Spațiu].", $"Capul {HeadNames[ActiveHead]}", point, $"{RemainingSegments}/{TotalSegments} fațete rămase");
+                default:
+                    return new MissionObjective(4, "Caverna luminată", "Cele trei turnuri au deschis drumul prin Hidră.",
+                        "Treci în centura de meteoriți.", "Ieșirea din cavernă", point, "3/3 turnuri aprinse");
             }
         }
 
@@ -267,6 +257,7 @@ namespace ProgressiveSample
         public CrystalExpeditionState CaptureState() => _state;
         public void RestoreState(CrystalExpeditionState state)
         {
+            Refraction?.Clear();
             _state = state ?? new CrystalExpeditionState();
             _state.installedTowers = MeteoriteUnlocked ? TowerCount : Mathf.Clamp(_state.installedTowers, 0, TowerCount);
             _state.fracturedSegments = MeteoriteUnlocked ? TotalSegments : InstalledTowers < TowerCount ? 0 :

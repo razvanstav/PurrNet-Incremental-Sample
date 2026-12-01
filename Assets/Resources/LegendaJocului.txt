@@ -24,7 +24,7 @@ Arată-i **I** pentru marfă, **B** pentru o îmbunătățire și **K → Traseu
 
 **B / Tab** — magazin, inclusiv din teren. Lângă tocător îl poți deschide și cu **E**. În magazin, alege categoria cu o cifră, apoi apasă cifra piesei pentru a cumpăra un nivel. **0 / Backspace** te duce înapoi la categorii. **R** — laborator, franciză și ascensiune. În laborator, **1–8** cumpără cercetarea afișată. **O** — setări. **F** — comută supraturarea tocătorului. **F5** — salvare manuală.
 
-**T** pornește gaterul. **G** montează sau mută un releu. În Cupru, Aur sau Cristal, **Shift + G** alege releul de câmp. La releul carierei, **J** montează un modul pentru forjă. **V** făurește o pană de minerit la forja de la bază sau la releul carierei.
+**T** pornește gaterul. **G** montează sau mută un releu. În Cupru, Aur sau Cristal, **Shift + G** alege releul de câmp. La releul carierei, **J** montează un modul pentru forjă. **V** făurește o pană lângă forja de cupru, pornește detectorul în Aur și aprinde o fațetă în Cristal.
 
 **H** — întoarcere la bază cu marfa. Lângă tocător, după deschiderea destinației, folosește **2** pentru carieră, **3** pentru aur, **4** pentru cristal, **5** pentru meteorit și **6** pentru Miez. În magazin și laborator, cifrele aparțin meniului deschis.
 
@@ -61,6 +61,10 @@ Apasă **V** pentru a marca un zăcământ. Apropie-te de semn, ține **V** ca s
 
 ## IV · Cavernele
 **680–1.080 m · Cristal · T4.** Cristalul devine condensator, iar lingourile din inelul anterior alimentează turnurile.
+
+Lângă un filon, apasă **V** o singură dată. O fațetă trimite o rază spre un romb de pe sol. Mergi în dreptul lui și urmărește unde sare lumina. După **trei alinieri**, filonul primește echivalentul a trei lovituri de Impact. Dacă rezistă, lumina pornește în sens invers. Când se sparge, aspiră cioburile cu **clic dreapta**.
+
+Ține **Alt** și apasă **Condensator** în stânga sau deschide **K → Cristal → Condensator**. Pe hartă vezi împreună locașul de încărcare și soclul următorului turn. Alege turnul pentru traseu și piesele care îți mai trebuie. După al treilea turn, reperul urmărește capul luminat al Hidrei.
 
 1. Du **5 cristale** la terminalul de la **688 m**. Când s-a fabricat primul condensator, apasă G în inel. La terminarea construcției pornesc releul fotonic și sonda de la vechiul releu de aur. Sonda livrează **un lingou la 8 secunde**.
 2. Montează turnurile lovind soclurile în ordine. La **785 m** plătești **135 de condensatoare + 42 de lingouri**. La **910 m**, **410 + 115**. La **1.035 m**, **1.350 + 225**. Urmărește fasciculul de la telescop la filon. Se îngroașă înaintea livrării de două cristale la fiecare 8 s. Al doilea turn scurtează ciclul de presare de la 3 la 1,8 s.

@@ -92,6 +92,8 @@ namespace ProgressiveSample
         private CrystalIndustryState _crystal = new();
         public double CrystalOre => _crystal.ore;
         public int PhotonicCapacitors => _crystal.capacitors;
+        internal bool IsChargingCapacitor => PhotonicCapacitors < int.MaxValue && CrystalOre >= CrystalPerCapacitor;
+        internal float CapacitorCharge => Mathf.Clamp01((float)(_crystal.pressSeconds / CapacitorSeconds));
         public bool GoldDrillBuilt => _crystal.goldDrillBuilt;
         public long GoldDrillLifetimeIngots => _crystal.drillLifetimeIngots;
 

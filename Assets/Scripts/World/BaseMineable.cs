@@ -62,6 +62,9 @@ namespace ProgressiveSample
         }
         internal Vector3 CopperSeamPoint => transform.TransformPoint(_copperSeamTip);
         internal bool CanPanGold => CanHarvestAutomatically && _resourceType == ResourceType.Gold;
+        internal bool CanRefractCrystal => CanHarvestAutomatically && _resourceType == ResourceType.Crystal &&
+            PlayerUpgrades.PiercingTier >= Mathf.Max(4, _requiredPiercingTier) &&
+            GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked;
         internal bool CanHarvestAutomatically => isActiveAndEnabled && !_isDead && _bonusMeteorJcReward == 0 && currentHealth > 0;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -255,6 +258,13 @@ namespace ProgressiveSample
             if (pressure <= 0 || !HasOpenedCopperSeam || PlayerUpgrades.PiercingTier < Mathf.Max(2, _requiredPiercingTier) ||
                 (ForestExpedition.Instance && !ForestExpedition.Instance.CopperUnlocked)) return false;
             return DealDamage(pressure, null, false, null, extracting: true);
+        }
+
+        internal bool TryRefractCrystal()
+        {
+            if (!CanRefractCrystal) return false;
+            long impact = Mathf.Max(1, Mathf.RoundToInt(PlayerUpgrades.Damage));
+            return DealDamage((int)Math.Min(int.MaxValue, 3 * impact), null, false, null, extracting: true);
         }
 
         internal bool DamageNode(int rawDamage, PlayerDash source, bool directHit, Vector3? strikeFrom = null)
