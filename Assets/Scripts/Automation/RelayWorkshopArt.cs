@@ -17,6 +17,7 @@ namespace ProgressiveSample
         private readonly Material _cream = MaterialPalette.Get(new Color(.85f,.82f,.66f), .34f, .1f);
         private readonly Material _accent;
         private static readonly Dictionary<(string, ResourceType), (Mesh Mesh, Material[] Materials)> Cache = new();
+        private static Mesh _ingotBlank;
         private static int DeckColumns(ResourceType type) => type == ResourceType.Crystal ? 6 : 8;
 
         internal static Rect Footprint(Vector3 position, ResourceType type)
@@ -43,6 +44,8 @@ namespace ProgressiveSample
         {
             foreach (var kit in Cache.Values) if (kit.Mesh) Object.Destroy(kit.Mesh);
             Cache.Clear();
+            if (_ingotBlank) Object.Destroy(_ingotBlank);
+            _ingotBlank = null;
         }
 
         internal static void Build(Transform relay, ResourceType type)
@@ -164,10 +167,26 @@ namespace ProgressiveSample
                 art.WindingBench();
             });
 
+        internal static void CompactAssayBench(Transform parent) =>
+            Cast(parent, "Banc de turnare", ResourceType.Gold, Vector3.zero, art =>
+            {
+                art.Box(art._iron, new(-2.10f, .22f, .10f), new(2.45f, .44f, 1.75f));
+                art.AssayBench();
+            });
+
+        internal static Transform GoldIngot(Transform parent, Vector3 position) =>
+            Cast(parent, "Lingou ștanțat", ResourceType.Gold, position, art =>
+            {
+                var gold = MaterialPalette.Get(new Color32(246, 190, 74, 255), .56f, .59f);
+                var stamp = MaterialPalette.Get(new Color32(156, 100, 39, 255), .33f, .35f);
+                if (!_ingotBlank) _ingotBlank = ProceduralMeshKit.BuildTaperedPrism(4, .7071f, .57f, 1f);
+                art.Add(gold, _ingotBlank, Matrix4x4.Scale(new Vector3(.64f, .16f, .34f)) * Matrix4x4.Rotate(Quaternion.Euler(0, 45f, 0)));
+                art.Box(stamp, Vector3.up * .161f, new(.093f, .006f, .075f), 45);
+            });
+
         private void AssayBench()
         {
             var heat = MaterialPalette.Get(new Color(.97f,.46f,.15f), .3f,.14f, new Color(.40f,.14f,.02f));
-            var gold = MaterialPalette.Get(new Color(.98f,.77f,.31f), .51f,.46f);
             Vector3 furnace = new(-2.34f,.45f,.45f);
             Cylinder(_iron, furnace, furnace+Vector3.up*.62f, .71f);
             Cylinder(_accent, furnace+Vector3.up*.56f, furnace+Vector3.up*.92f, .65f, true);
@@ -185,7 +204,6 @@ namespace ProgressiveSample
                 foreach (float side in new[] { -.37f, .37f })
                     Box(_steel, new(x+side,.79f,-.61f), new(.09f,.19f,.48f));
             }
-            Box(gold, new(-1.45f,.76f,-.61f), new(.52f,.16f,.28f));
         }
 
         private void OpticalBench()

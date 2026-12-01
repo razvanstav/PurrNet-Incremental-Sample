@@ -8,12 +8,12 @@ namespace ProgressiveSample
         {
             ("Lemnul din poiană", "Taie un copac și strânge lemnul cu clic dreapta.", "Copac de tăiat"),
             ("Vâna de cupru", "Sparge un filon de cupru și aspiră minereul.", "Filon de cupru"),
-            ("Aur din adânc", "Deschide o vână de aur și adună pepitele.", "Filon de aur"),
+            ("Aur din pietriș", "Caută pietriș aurifer cu [V].", "Filon de aur"),
             ("Fațetele cavernei", "Desprinde cristalele din rocă și adună cioburile.", "Filon de cristal"),
             ("Urme de impact", "Sparge o bucată de meteorit și aspiră fragmentele.", "Meteorit"),
             ("Materia din Miez", "Deschide un zăcământ și aspiră materia cuantică.", "Zăcământ cuantic")
         };
-        private static readonly Collider[] Nearby = new Collider[96];
+        private static Collider[] _nearby = new Collider[96];
         private static BaseMineable _marked;
         private static Vector3 _scanOrigin;
         private static int _scanRing, _resourceMask;
@@ -27,29 +27,40 @@ namespace ProgressiveSample
             _nextScan = 0;
         }
 
-        internal static BaseMineable FindDeposit(BiomeRingInfo area, Vector3 from)
+        internal static BaseMineable FindDeposit(BiomeRingInfo area, Vector3 from, bool rescan = false)
         {
-            if (_scanRing != area.RingNumber || Time.unscaledTime >= _nextScan || (from - _scanOrigin).sqrMagnitude > 100f)
+            if (rescan || _scanRing != area.RingNumber || Time.unscaledTime >= _nextScan || (from - _scanOrigin).sqrMagnitude > 100f)
             {
                 if (_resourceMask == 0) _resourceMask = 1 << ProceduralNodeFactory.ResolveResourceLayer();
                 _scanRing = area.RingNumber;
                 _scanOrigin = from;
                 _nextScan = Time.unscaledTime + .6f;
-                _marked = null;
-                float nearest = float.PositiveInfinity;
-                int count = Physics.OverlapSphereNonAlloc(from, 45f, Nearby, _resourceMask);
-                for (int i = 0; i < count; i++)
-                {
-                    var node = Nearby[i].GetComponentInParent<BaseMineable>();
-                    if (!node || !node.isActiveAndEnabled || node.currentHealth <= 0 || node.resourceType != area.ResourceType) continue;
-                    Vector3 position = node.transform.position;
-                    float distance = (position - from).sqrMagnitude;
-                    if (distance >= nearest || BiomeRingCatalog.GetAtPosition(position).RingNumber != area.RingNumber) continue;
-                    nearest = distance;
-                    _marked = node;
-                }
+                _marked = NearestWithin(area, from, 6f);
+                if (!_marked) _marked = NearestWithin(area, from, 45f);
             }
             return _marked && _marked.isActiveAndEnabled && _marked.currentHealth > 0 ? _marked : null;
+        }
+
+        private static BaseMineable NearestWithin(BiomeRingInfo area, Vector3 from, float radius)
+        {
+            // PhysX returns unsorted hits. A full buffer can omit the rock at the robot's feet.
+            int count;
+            while ((count = Physics.OverlapSphereNonAlloc(from, radius, _nearby, _resourceMask)) == _nearby.Length)
+                System.Array.Resize(ref _nearby, _nearby.Length * 2);
+            BaseMineable best = null;
+            float nearest = radius * radius;
+            for (int i = 0; i < count; i++)
+            {
+                var node = _nearby[i].GetComponentInParent<BaseMineable>();
+                if (!node || !node.isActiveAndEnabled || node.currentHealth <= 0 || node.resourceType != area.ResourceType) continue;
+                if (area.ResourceType == ResourceType.Gold && !node.CanPanGold) continue;
+                Vector3 position = node.transform.position;
+                float distance = (position - from).sqrMagnitude;
+                if (distance > nearest || BiomeRingCatalog.GetAtPosition(position).RingNumber != area.RingNumber) continue;
+                nearest = distance;
+                best = node;
+            }
+            return best;
         }
 
         internal static MissionObjective Read(BiomeRingInfo area, PlayerSuck player, Vector3 home)
@@ -93,13 +104,14 @@ namespace ProgressiveSample
                 string progress = units > 0 ? load : $"Rucsac · {player.currentCapacity}/{player.maxCapacity} locuri";
                 return new MissionObjective(area.RingNumber, work.title, story, action, receiverName, receiver, progress);
             }
-            var node = type == ResourceType.Copper ? player.WorkedCopperVein : null;
+            var prospect = type == ResourceType.Gold ? GoldExpedition.Instance?.Prospecting : null;
+            var node = type == ResourceType.Copper ? player.WorkedCopperVein : prospect?.Deposit;
             if (!node) node = FindDeposit(area, from);
             if (type == ResourceType.Copper)
                 return new MissionObjective(area.RingNumber, work.title, story + " Lângă forjă sau la releul carierei, [V] transformă o bobină într-o pană pentru următorul filon dur.",
                     CopperExpedition.MiningAction(node), node ? work.landmark : "", node ? node.transform.position : (Vector3?)null,
                     load, CopperExpedition.MiningProgress(node, load));
-            return new MissionObjective(area.RingNumber, work.title, story, work.action, node ? work.landmark : "",
+            return new MissionObjective(area.RingNumber, work.title, story, prospect?.Instruction(from) ?? work.action, node ? work.landmark : "",
                 node ? node.transform.position : (Vector3?)null, load);
         }
     }

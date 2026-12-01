@@ -15,7 +15,7 @@ namespace ProgressiveSample
         private TMP_Text _marketBoardText;
         private GameObject _controlsHelp;
         private TMP_Text _siloHeaderText;
-        private Button _coilLink;
+        private Button _coilLink, _ingotLink;
         private TMP_Text _siloBreakdownText;
         private ResourceType _fieldResource;
         private RectTransform _stationRect;
@@ -189,8 +189,10 @@ namespace ProgressiveSample
             _overclockHeaderText = CreateText(station.transform, "Shredder", "", 17f, TextAlignmentOptions.Left);
             PlaceLine(_overclockHeaderText.rectTransform, -50f, 24f);
             _heatFillImage = CreateProgressBar(station.transform, "HeatBar", -77f, WorkshopUI.Honey);
-            _coilLink = MissionMapUI.CreateCoilLink(station.transform, 4f);
+            _coilLink = MissionMapUI.CreateMaterialLink(station.transform, 4f, ResourceType.Copper);
             _coilLink.gameObject.SetActive(false);
+            _ingotLink = MissionMapUI.CreateMaterialLink(station.transform, 4f, ResourceType.Gold);
+            _ingotLink.gameObject.SetActive(false);
             var contract = CreatePanel(root.transform, "Contract", topLeft, new Vector2(22f, -169f), new Vector2(346f, 72f));
             _contractRect = contract.GetComponent<RectTransform>();
             BuildFleetHud();
@@ -262,12 +264,15 @@ namespace ProgressiveSample
             bool showCoil = ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked &&
                 (_fieldResource == ResourceType.Copper || nearBaseForge ||
                  (_currentMission.UsesCopperCoils && _currentMission.Ring == BiomeRingCatalog.GetByResource(_fieldResource).RingNumber));
-            if (_coilLink.gameObject.activeSelf != showCoil)
+            bool showIngot = _fieldResource == ResourceType.Gold && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked;
+            if (_coilLink.gameObject.activeSelf != showCoil || _ingotLink.gameObject.activeSelf != showIngot)
             {
                 _coilLink.gameObject.SetActive(showCoil);
+                _ingotLink.gameObject.SetActive(showIngot);
+                ((RectTransform)_coilLink.transform).anchoredPosition = new Vector2(showIngot ? -117f : -10f, -4f);
                 var heading = _siloHeaderText.rectTransform;
-                heading.offsetMax = new Vector2(showCoil ? -118 : -16, heading.offsetMax.y);
-                _siloHeaderText.enableAutoSizing = showCoil;
+                heading.offsetMax = new Vector2(showCoil && showIngot ? -222 : showCoil || showIngot ? -118 : -16, heading.offsetMax.y);
+                _siloHeaderText.enableAutoSizing = showCoil || showIngot;
                 _siloHeaderText.fontSizeMin = 14;
                 _siloHeaderText.fontSizeMax = 20;
             }
@@ -520,7 +525,7 @@ namespace ProgressiveSample
             string resourceUse = ring.ResourceType switch
             {
                 ResourceType.Copper when EconomyManager.RoutesToCopperForge(ResourceType.Copper) => $"{AlloyRefineryController.CopperPerCoil} cupru / bobină",
-                ResourceType.Gold when EconomyManager.RoutesToGoldMint(ResourceType.Gold) => $"{EconomyManager.GoldPerIngot} aur / lingou",
+                ResourceType.Gold when EconomyManager.RoutesToGoldMint(ResourceType.Gold) => $"[V] Detector și sită · {EconomyManager.GoldPerIngot} aur / lingou",
                 ResourceType.Crystal when EconomyManager.RoutesToCapacitorPress(ResourceType.Crystal) => $"{EconomyManager.CrystalPerCapacitor} cristale / condensator",
                 ResourceType.CoreMatter when CoreExpedition.Instance && CoreExpedition.Instance.AcceptsMatter => "Materie pentru reactor",
                 _ => $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)"

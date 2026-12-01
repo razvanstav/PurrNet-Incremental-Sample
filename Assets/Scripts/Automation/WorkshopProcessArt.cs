@@ -8,6 +8,8 @@ namespace ProgressiveSample
         private readonly ResourceType _type;
         private readonly Transform _tool, _work;
         private readonly Transform _spool;
+        private readonly Transform _casting, _ingot;
+        internal Vector3? CastingPosition => _casting ? _casting.position : (Vector3?)null;
         private readonly Vector3 _toolHome, _workHome;
         private float _lastPhase = -1;
 
@@ -19,6 +21,14 @@ namespace ProgressiveSample
             {
                 _spool = RelayWorkshopArt.CopperSpool(_tool, Vector3.zero);
                 _spool.gameObject.SetActive(false);
+            }
+            else if (type == ResourceType.Gold)
+            {
+                _casting = RelayWorkshopArt.GoldIngot(parent, new Vector3(-2.37f, .727f, -.61f));
+                _casting.name = "Lingou în matriță";
+                _casting.gameObject.SetActive(false);
+                _ingot = RelayWorkshopArt.GoldIngot(parent, new Vector3(-1.45f, .727f, -.61f));
+                _ingot.gameObject.SetActive(false);
             }
             _toolHome = _tool.localPosition;
             _workHome = _work.localPosition;
@@ -40,9 +50,13 @@ namespace ProgressiveSample
                 bool hasWire = winding || extracting || economy.CopperCoils > 0;
                 if (_spool.gameObject.activeSelf != hasWire) _spool.gameObject.SetActive(hasWire);
             }
-            else if (_type == ResourceType.Gold && EconomyManager.RoutesToGoldMint(_type) &&
-                     economy.GoldIngots < int.MaxValue && economy.GoldOre >= EconomyManager.GoldPerIngot)
-                phase = Mathf.Clamp01((float)(economy.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds));
+            else if (_type == ResourceType.Gold)
+            {
+                bool stock = economy.GoldIngots > 0;
+                if (_ingot.gameObject.activeSelf != stock) _ingot.gameObject.SetActive(stock);
+                if (EconomyManager.RoutesToGoldMint(_type) && economy.GoldIngots < int.MaxValue && economy.GoldOre >= EconomyManager.GoldPerIngot)
+                    phase = Mathf.Clamp01((float)(economy.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds));
+            }
             else if (_type == ResourceType.Crystal && EconomyManager.RoutesToCapacitorPress(_type) &&
                      economy.PhotonicCapacitors < int.MaxValue && economy.CrystalOre >= EconomyManager.CrystalPerCapacitor)
                 phase = Mathf.Clamp01((float)(economy.CaptureCrystalIndustry().pressSeconds / EconomyManager.CapacitorSeconds));
@@ -58,8 +72,11 @@ namespace ProgressiveSample
                 case ResourceType.Gold:
                     float pour = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.15f,.56f,phase)) *
                         (1 - Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.70f,.97f,phase)));
-                    _tool.localRotation = Quaternion.Euler(-46f*pour,0,0);
+                    _tool.localRotation = Quaternion.Euler(WorkshopUI.ReducedMotion ? 0f : -46f * pour, 0, 0);
                     _work.localScale = new Vector3(.66f*pour, pour, .66f*pour);
+                    float fill = Mathf.InverseLerp(.22f, .86f, phase);
+                    _casting.gameObject.SetActive(fill > 0);
+                    _casting.localScale = new Vector3(1f, fill, 1f);
                     break;
                 case ResourceType.Crystal:
                     _tool.localPosition = _toolHome - Vector3.up*(.40f*stroke);

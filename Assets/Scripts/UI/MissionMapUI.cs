@@ -57,7 +57,7 @@ namespace ProgressiveSample
             if (keys != null && keys.escapeKey.wasPressedThisFrame)
             {
                 if (_guide && _guide.gameObject.activeSelf) CloseGuide();
-                else if (_viewCoil && _returnToOpenJournal) ReturnFromCoilPage();
+                else if (_openPage != null && _returnToOpenJournal) ReturnFromMaterialPage();
                 else Hide();
                 return;
             }
@@ -68,12 +68,12 @@ namespace ProgressiveSample
         public void Show() => Open(false);
         public void ShowField() => Open(true);
 
-        private void Open(bool followField, bool coil = false)
+        private void Open(bool followField, ResourceType? material = null)
         {
             if (CoreVictoryUI.BlocksGameInput || !PlayerSuck.LocalInstance) return;
             if (!_overlay) Build();
             if (!_overlay) return;
-            SetCoilView(coil);
+            SetMaterialView(material switch { ResourceType.Copper => _coilPage, ResourceType.Gold => _ingotPage, _ => null });
             _selectedRing = 0;
             _atlas = false;
             _side = followField && ExpeditionJournal.TryGetCurrent(out var main) && ExpeditionJournal.TryGetLocalAlternative(main, out _);
@@ -118,7 +118,7 @@ namespace ProgressiveSample
                 _guide.Open();
                 _mapPanel.SetActive(false);
                 _journalPanel.SetActive(false);
-                _coilPage.SetActive(false);
+                _openPage?.Root.SetActive(false);
             });
             _route = ButtonAt(left.transform, "Traseu", 481, 15, 103, 36, () =>
             {
@@ -169,7 +169,7 @@ namespace ProgressiveSample
                 int ring = i + 1;
                 _rings[i] = ButtonAt(left.transform, RingNames[i], 18 + i * 115, 515, 109, 36, () =>
                 {
-                    SetCoilView(false);
+                    SetMaterialView(null);
                     _selectedRing = ring;
                     _side = false;
                     _atlas = true;
@@ -195,22 +195,24 @@ namespace ProgressiveSample
                 else { _side = true; _atlas = false; Refresh(); }
             });
             _otherText = _sideButton.GetComponentInChildren<TMP_Text>();
-            BuildCoilPage(win.transform);
-            _journalCoilLink = CreateCoilLink(right.transform, 16);
+            _coilPage = BuildMaterialPage(win.transform, false);
+            _ingotPage = BuildMaterialPage(win.transform, true);
+            _journalCoilLink = CreateMaterialLink(right.transform, 16, ResourceType.Copper);
+            _journalIngotLink = CreateMaterialLink(right.transform, 16, ResourceType.Gold);
         }
 
         private void CloseGuide()
         {
             _guide.gameObject.SetActive(false);
             _mapPanel.SetActive(true);
-            SetCoilView(_viewCoil);
+            SetMaterialView(_openPage);
             _guideButton.Select();
             if (IsOpen) Refresh();
         }
 
         private void SelectRoute()
         {
-            SetCoilView(false);
+            SetMaterialView(null);
             _selectedRing = 0;
             _atlas = _side = false;
             Refresh();
@@ -220,16 +222,24 @@ namespace ProgressiveSample
         {
             _nextRefresh = Time.unscaledTime + .3f;
             var player = PlayerSuck.LocalInstance;
-            if (_viewCoil && player && EconomyManager.Instance && CopperExpedition.Instance)
+            if (_openPage != null)
             {
-                RefreshCoilPage(player);
-                return;
+                bool materialAvailable = _openPage == _ingotPage
+                    ? GoldExpedition.Instance && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked
+                    : ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked;
+                if (materialAvailable && player && EconomyManager.Instance)
+                {
+                    RefreshMaterialPage(player);
+                    return;
+                }
+                SetMaterialView(null);
             }
             if (!player || !ExpeditionJournal.TryGetCurrent(out var main))
             {
                 _chapter.text = "Jurnal de bord";
                 _materialPortrait.enabled = false;
                 _journalCoilLink.gameObject.SetActive(false);
+                _journalIngotLink.gameObject.SetActive(false);
                 _title.text = "Se caută semnalul atelierului…";
                 _actionPanel.SetActive(false);
                 _sideButton.gameObject.SetActive(false);
@@ -248,7 +258,11 @@ namespace ProgressiveSample
             bool showCoil = (ring == 2 || (!browsing && mission.UsesCopperCoils)) &&
                 ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked;
             _journalCoilLink.gameObject.SetActive(showCoil);
-            _materialPortrait.enabled = !showCoil;
+            bool showIngot = ring == 3 && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked;
+            _journalIngotLink.gameObject.SetActive(showIngot);
+            ((RectTransform)_journalCoilLink.transform).anchoredPosition = new Vector2(showIngot ? -118f : -10f, -16f);
+            _chapter.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, showIngot && showCoil ? 205f : 325f);
+            _materialPortrait.enabled = !showCoil && !showIngot;
             _materialPortrait.uvRect = WorkshopUI.SpecimenTile(BiomeRingCatalog.GetByIndex(ring - 1).ResourceType);
             int unlocked = ExpeditionJournal.UnlockedRing;
             bool won = CoreExpedition.Instance && CoreExpedition.Instance.Won;

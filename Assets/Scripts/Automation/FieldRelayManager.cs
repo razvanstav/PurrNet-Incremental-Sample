@@ -54,6 +54,8 @@ namespace ProgressiveSample
         public bool QuarryRelayBuilt => _quarryRelay != null;
         public Vector3 QuarryRelayPosition => _quarryRelay?.Position ?? Vector3.zero;
         public Vector3 GoldRelayPosition => _goldRelay?.Position ?? (GoldExpedition.Instance != null ? GoldExpedition.Instance.GoldEntryPosition : Vector3.zero);
+        internal Vector3? GoldCastingPosition => _goldRelay?.Process?.CastingPosition;
+        internal Vector3? GoldDrillPosition => _goldDrill ? _goldDrill.transform.position : (Vector3?)null;
         public Vector3 CrystalRelayPosition => _crystalRelay?.Position ?? (CrystalExpedition.Instance != null ? CrystalExpedition.Instance.CrystalEntryPosition : Vector3.zero);
         public int ActiveRelayCount => _relays.Count - (QuarryRelayBuilt ? 1 : 0) - (_goldRelay != null ? 1 : 0) - (_crystalRelay != null ? 1 : 0);
         public int MaxRelayCount => PlayerUpgrades.FieldRelayCount;
@@ -355,6 +357,8 @@ namespace ProgressiveSample
                 RelayWorkshopArt.Build(root.transform, workshopType);
             else if (quarry)
                 RelayWorkshopArt.CompactWindingBench(root.transform);
+            else if (gold)
+                RelayWorkshopArt.CompactAssayBench(root.transform);
 
             var steelMat = MaterialPalette.Get(new Color(0.16f, 0.20f, 0.27f), 0.55f, 0.70f);
             var glowColor = photonic ? new Color(.76f, .33f, 1f) : gold ? new Color(1f, .78f, .21f) : new Color(0.18f, 0.90f, 1.00f);
@@ -417,7 +421,7 @@ namespace ProgressiveSample
                 Crystal = crystal,
                 Halo = halo,
                 Intake = intake,
-                Process = workshop || quarry ? new WorkshopProcessArt(root.transform, workshopType) : null,
+                Process = workshop || quarry || gold ? new WorkshopProcessArt(root.transform, workshopType) : null,
                 FocusLens = focusLens,
                 GlowMat = glowMat,
                 WorkshopFootprint = workshop ? RelayWorkshopArt.Footprint(worldPos, workshopType) : null,
@@ -472,9 +476,9 @@ namespace ProgressiveSample
                         (float)(econ.CaptureCrystalIndustry().goldDrillSeconds / EconomyManager.GoldDrillSecondsPerIngot));
                 if (EconomyManager.RoutesToGoldMint(ResourceType.Gold))
                     return econ.GoldOre >= EconomyManager.GoldPerIngot
-                        ? new MachineStatus("Topitorie de aur", action, "Topește un lingou", stock, WorkshopUI.Honey,
+                        ? new MachineStatus("Turnătorie de aur", action, "Toarnă un lingou", stock, WorkshopUI.Honey,
                             (float)(econ.CaptureGoldIndustry().mintSeconds / EconomyManager.IngotSeconds))
-                        : new MachineStatus("Topitorie de aur", action, "Așteaptă aur brut",
+                        : new MachineStatus("Turnătorie de aur", action, "Așteaptă aur brut",
                             $"Aur {Math.Floor(econ.GoldOre):0}/{EconomyManager.GoldPerIngot} · Lingouri {MachineStatus.Quantity(econ.GoldIngots)}", WorkshopUI.Muted);
                 return ReadTransfer(node, "Releu aurifer", action, econ);
             }

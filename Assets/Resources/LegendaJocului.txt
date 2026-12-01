@@ -53,6 +53,8 @@ Pe harta mare, săgeata verde reprezintă robotul, rombul deschis arată ținta,
 ## III · Seifurile de aur
 **380–680 m · Aur · T3.** Primul lingou de aur pune vechea carieră la lucru. Terminalul fix de la intrare primește material înainte să ai un releu mobil.
 
+Apasă **V** pentru a marca un zăcământ. Apropie-te de semn, ține **V** ca să speli pietrișul și eliberează când sita lucește și se văd pepitele. O spălare curată valorează două lovituri de Impact asupra acelui filon. Aspiră aurul desprins cu **clic dreapta**. Cu **Alt + clic pe Lingou** sau **K → Aur → Lingou** vezi matrița în care se toarnă și soclul următorului conductor, cu piesele pe care le ai deja.
+
 1. La **388 m**, livrează **6 Au** și așteaptă primul lingou. Alege locul în inel și apasă G. La finalul șantierului pornesc releul mobil aurifer și excavatorul de la vechiul releu de cupru. Excavatorul aduce **o bobină la 8 secunde**.
 2. La **500 m**, lovește primul soclu cu **270 de lingouri și 75 de bobine** în stoc. A doua presă de turnare scurtează ciclul unui lingou la 1,5 s.
 3. La **615 m**, al doilea conductor cere **1.600 de lingouri și 195 de bobine**. După montaj, urmărește cablul luminat până la Obeliscul cu astrolab, la **678 m**. Circuitul se descarcă la fiecare lovitură. Sparge miezul de **120.000 PV** ca să poți extrage cristal. Pentru excavator și ambii conductori intră în producție 11.226 Au și se folosesc 270 de bobine.

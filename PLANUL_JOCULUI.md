@@ -40,7 +40,7 @@ Două probe anterioare, cu rucsac de 14 locuri, galerii de 1.800 și 5.000 Cu ș
 
 ### III. Folosești primul lingou de aur ca să automatizezi cuprul
 
-1. Dincolo de Monolit duci **6 Au** la terminalul de la **388 m**. Acesta toarnă un lingou. Apeși `G` în zona de aur. La vechiul releu de cupru apare excavatorul, iar lângă tine se montează releul mobil de aur. Excavatorul livrează **o bobină la 8 secunde**.
+1. În câmpul aurifer, `V` trimite un impuls de prospecțiune. Lângă semn, ții `V` pentru a spăla pietrișul și eliberezi când sita lucește. O spălare curată aplică două lovituri de Impact aceluiași zăcământ. Aspiri pepitele și duci **6 Au** la terminalul de la **388 m** pentru primul lingou. Apeși `G` în zona de aur. La vechiul releu de cupru apare excavatorul, iar lângă tine se montează releul mobil de aur. Excavatorul livrează **o bobină la 8 secunde**. Fișa **Lingou** urmărește matrița atelierului și soclul conductorului curent.
 2. La **500 m**, instalezi prin dash primul conductor cu **270 de lingouri și 75 de bobine**. Acesta pornește a doua presă de turnare. Un lingou cere 6 Au, iar turnarea durează acum **1,5 secunde**.
 3. La **615 m**, al doilea conductor consumă **1.600 de lingouri și 195 de bobine**. În total, cei doi conductori cer **11.220 Au** pentru lingouri, iar primul lingou al excavatorului ridică totalul capitolului la **11.226 Au**. Circuitul alimentează arcurile electrice. Lovești cu dash miezul Obeliscului la **678 m** și deschizi cavernele. Timpul de **35:50** a fost măsurat cu facturile anterioare, de 180 și 1.040 de lingouri.
 

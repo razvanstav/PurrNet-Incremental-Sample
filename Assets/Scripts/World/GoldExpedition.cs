@@ -28,10 +28,8 @@ namespace ProgressiveSample
         private GoldExpeditionState _state = new();
         private Vector3 _center;
         private GoldObelisk _landmark;
-        private readonly Collider[] _nearby = new Collider[96];
-        private int _resourceMask;
+        internal GoldProspecting Prospecting { get; private set; }
         private BaseMineable _markedOre;
-        private float _nextScan;
         private float _nextHint;
         private float _clearedAt = float.NegativeInfinity;
 
@@ -54,9 +52,9 @@ namespace ProgressiveSample
         private void Awake()
         {
             Instance = this;
+            Prospecting = new GoldProspecting(transform);
             var home = FindAnyObjectByType<Base>();
             if (home != null) _center = new Vector3(home.transform.position.x, 0f, home.transform.position.z);
-            _resourceMask = 1 << ProceduralNodeFactory.ResolveResourceLayer();
         }
 
         private void Start()
@@ -67,12 +65,15 @@ namespace ProgressiveSample
 
         private void Update()
         {
-            if (InstalledConductors > 0 && PlayerSuck.LocalInstance)
-                _landmark?.Animate(PlayerSuck.LocalInstance.transform.position, InstalledConductors, CrystalUnlocked);
+            var player = PlayerSuck.LocalInstance;
+            Prospecting.Tick(player, player && InGold && InGoldRing(player.transform.position));
+            if (InstalledConductors > 0 && player)
+                _landmark?.Animate(player.transform.position, InstalledConductors, CrystalUnlocked);
         }
 
         private void OnDestroy()
         {
+            Prospecting?.Dispose();
             if (Instance == this) Instance = null;
         }
 
@@ -111,24 +112,9 @@ namespace ProgressiveSample
         private Vector3 MiningDestination(Vector3 position)
         {
             if (!InGoldRing(position)) return GoldEntryPosition;
-            if (Time.time >= _nextScan)
-            {
-                _nextScan = Time.time + .6f;
-                _markedOre = null;
-                float nearest = float.MaxValue;
-                int count = Physics.OverlapSphereNonAlloc(position, 30f, _nearby, _resourceMask);
-                for (int i = 0; i < count; i++)
-                {
-                    var ore = _nearby[i].GetComponentInParent<BaseMineable>();
-                    if (ore == null || ore.resourceType != ResourceType.Gold || ore.currentHealth <= 0 ||
-                        !InGoldRing(ore.transform.position)) continue;
-                    float distance = (ore.transform.position - position).sqrMagnitude;
-                    if (distance >= nearest) continue;
-                    nearest = distance;
-                    _markedOre = ore;
-                }
-            }
-            if (_markedOre != null && _markedOre.isActiveAndEnabled && _markedOre.currentHealth > 0) return _markedOre.transform.position;
+            if (Prospecting.Deposit) return Prospecting.Deposit.transform.position;
+            _markedOre = FieldWork.FindDeposit(GoldRing, position);
+            if (_markedOre) return _markedOre.transform.position;
             if (FlatDistance(position, CurrentSitePosition) > 40f) return CurrentSitePosition;
             Vector3 radial = position - _center;
             radial.y = 0;
@@ -178,8 +164,9 @@ namespace ProgressiveSample
             {
                 case Task.Mine:
                     return new MissionObjective(3, "Aur pentru conductori", "Dincolo de Monolit se văd două socluri goale. Pentru a le lega de Obelisc ai nevoie de aur și bobine de cupru.",
-                        FlatDistance(from, _center) <= 9f ? "Pleacă de la bază cu [3] și extrage aur." : "Sparge un filon de aur și aspiră minereul.",
-                        _markedOre && _markedOre.transform.position == point ? "Filon de aur" : "Câmpul aurifer", point, stock, cargo,
+                        FlatDistance(from, _center) <= 9f ? "Pleacă de la bază cu [3] și caută aur cu [V]." : Prospecting.Instruction(from),
+                        Prospecting.Deposit ? "Pietriș aurifer" : _markedOre && _markedOre.transform.position == point ? "Filon de aur" : "Câmpul aurifer",
+                        point, stock, Prospecting.Deposit ? $"Filon · {Prospecting.Deposit.currentHealth}/{Prospecting.Deposit.maxHealth} PV" : cargo,
                         availableAtWorkshop: FlatDistance(from, _center) <= 9f, usesCopperCoils: built);
                 case Task.Deposit:
                     return new MissionObjective(3, "Aur la turnătorie", "Terminalul trimite minereul la turnătorie. Din lingouri se vor face contactele celor doi conductori.",
@@ -270,6 +257,7 @@ namespace ProgressiveSample
         public GoldExpeditionState CaptureState() => _state;
         public void RestoreState(GoldExpeditionState state)
         {
+            Prospecting?.Clear();
             _state = state ?? new GoldExpeditionState();
             _state.installedConductors = CrystalUnlocked ? ConductorCount : Mathf.Clamp(_state.installedConductors, 0, ConductorCount);
             _state.damage = CrystalUnlocked ? ObeliskHealth : InstalledConductors < ConductorCount || !float.IsFinite(_state.damage)

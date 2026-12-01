@@ -185,7 +185,10 @@ namespace ProgressiveSample
             if (copperWorkshop && Keyboard.current != null && Keyboard.current.vKey.wasPressedThisFrame &&
                 PlayerSuck.LocalInstance && !WorkshopUI.MenuOpen && InputManager.Instance &&
                 InputManager.Instance.GameControls.Attack.enabled)
-                TryForgeCopperWedge(PlayerSuck.LocalInstance.transform.position);
+            {
+                var from = PlayerSuck.LocalInstance.transform.position;
+                if (BiomeRingCatalog.GetAtPosition(from).ResourceType != ResourceType.Gold) TryForgeCopperWedge(from);
+            }
 
             if (level <= 0) _activeRecipe = null;
             AnimateFurnace();
