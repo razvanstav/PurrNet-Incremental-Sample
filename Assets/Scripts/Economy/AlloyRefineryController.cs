@@ -32,6 +32,7 @@ namespace ProgressiveSample
     {
         public static AlloyRefineryController Instance { get; private set; }
         public const int CopperPerCoil = 8;
+        public const int MeteoritePerPlate = 4;
 
         private static readonly AlloyRecipeInfo[] Recipes =
         {
@@ -41,7 +42,7 @@ namespace ProgressiveSample
             new(AlloyType.ImperialBullion,      "Lingou Imperial",         ResourceType.Gold,       EconomyManager.GoldPerIngot, 2.25),
             new(AlloyType.PhotonicCapacitor,    "Condensator Fotonic",     ResourceType.Crystal,    EconomyManager.CrystalPerCapacitor, 2.55),
             new(AlloyType.OverchargedCell,      "Celulă Supraîncărcată",   ResourceType.Crystal,    9.0,  2.80),
-            new(AlloyType.OrbitalTitaniumPlate, "Placă Titan Orbital",     ResourceType.Meteorite,  4.0,  3.10),
+            new(AlloyType.OrbitalTitaniumPlate, "Placă Titan Orbital",     ResourceType.Meteorite,  MeteoritePerPlate, 3.10),
             new(AlloyType.SingularityCore,      "Nucleu Singularitate",    ResourceType.CoreMatter, 3.0,  3.60)
         };
 
@@ -263,17 +264,7 @@ namespace ProgressiveSample
                 double taken = econ.TryConsumeResourceFromSilo(recipe.PrimaryInput, unitsUsed);
                 if (taken <= 0.001) return;
 
-                var resInfo = ResourceCatalog.Get(recipe.PrimaryInput);
-                double levelBonus = 1.0 + (refineryLevel - 1) * 0.20;
-                BigDouble unitVal = new BigDouble(
-                                        resInfo.BaseValueCr
-                                        * recipe.ValueMultiplierOverRaw
-                                        * levelBonus
-                                        * PlayerUpgrades.ShredValueMultiplier
-                                        * econ.GetMarketMultiplier(recipe.PrimaryInput))
-                                    * econ.PrestigeGlobalMultiplierBig;
-
-                BigDouble payout = new BigDouble(taken) * unitVal;
+                BigDouble payout = SaleValue(recipe, taken, refineryLevel, econ);
                 econ.AddCredits(payout, countAsIncome: true);
                 _totalAlloysCrafted += crafted;
                 result = $"ALIAJ: {recipe.NameRO} +{payout.Format()} Cr";
@@ -295,6 +286,14 @@ namespace ProgressiveSample
             double cycles = Math.Floor(elapsed / SmeltIntervalSeconds);
             int maxCoils = (int)Math.Min(int.MaxValue, cycles * CopperCoilsPerCycle);
             _totalAlloysCrafted += EconomyManager.Instance.ForgeCopperCoils(maxCoils);
+        }
+
+        internal static BigDouble SaleValue(AlloyRecipeInfo recipe, double units, int level, EconomyManager economy)
+        {
+            double bonus = 1.0 + Math.Max(0, level - 1) * .20;
+            double price = ResourceCatalog.Get(recipe.PrimaryInput).BaseValueCr * recipe.ValueMultiplierOverRaw * bonus *
+                PlayerUpgrades.ShredValueMultiplier * economy.GetMarketMultiplier(recipe.PrimaryInput);
+            return new BigDouble(units) * (new BigDouble(price) * economy.PrestigeGlobalMultiplierBig);
         }
 
         private void EnsureFurnaceVisualBuilt()

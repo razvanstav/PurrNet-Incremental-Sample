@@ -254,7 +254,8 @@ namespace ProgressiveSample
                         if ((ForestExpedition.Instance != null && ForestExpedition.Instance.IsLandmarkArea(point, radius)) ||
                             (CopperExpedition.Instance != null && CopperExpedition.Instance.IsLandmarkArea(point, radius)) ||
                             (GoldExpedition.Instance != null && GoldExpedition.Instance.IsLandmarkArea(point, radius)) ||
-                            (CrystalExpedition.Instance != null && CrystalExpedition.Instance.IsLandmarkArea(point))) continue;
+                            (CrystalExpedition.Instance != null && CrystalExpedition.Instance.IsLandmarkArea(point)) ||
+                            (CoreExpedition.Instance != null && CoreExpedition.Instance.IsLandmarkArea(point, radius))) continue;
                         if (Physics.CheckSphere(point + Vector3.up * .55f, radius, 1 << _resourceLayer, QueryTriggerInteraction.Ignore)) continue;
                         slot = candidate;
                         return true;

@@ -78,6 +78,9 @@ namespace ProgressiveSample
                     ? "Regulatorul stochează materia pentru următorul rezonator."
                     : "Încărcătura ajunge în siloz. Tocătorul o vinde pe măsură ce o procesează.";
             Vector3 from = player.transform.position;
+            if (type == ResourceType.Meteorite && CoreExpedition.Instance && CoreExpedition.Instance.Open &&
+                CoreExpedition.Instance.Salvage.InYard(from) && (CoreExpedition.Instance.Salvage.Hook >= 0 || player.currentCapacity < player.maxCapacity))
+                return TitaniumPlateRoute.Current(from);
             Vector3 receiver = home;
             int relayIndex = -1;
             float distance = new Vector2(from.x - home.x, from.z - home.z).sqrMagnitude;

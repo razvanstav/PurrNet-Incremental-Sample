@@ -15,6 +15,7 @@ namespace ProgressiveSample
         public float shipmentSeconds;
         public bool won;
         public bool victoryPromptPending;
+        public ImpactSalvageState salvage;
     }
 
     public sealed class CoreExpedition : MonoBehaviour
@@ -52,6 +53,7 @@ namespace ProgressiveSample
         private Vector3 _oreScanOrigin;
         private readonly Collider[] _nearby = new Collider[96];
         private int _resourceMask;
+        internal ImpactSalvage Salvage { get; private set; }
 
         public bool Open => CrystalExpedition.Instance != null && CrystalExpedition.Instance.MeteoriteUnlocked;
         public bool DrillMaterialsReady => _state.meteoriteDelivered >= MeteoriteDeliveryGoal;
@@ -78,6 +80,8 @@ namespace ProgressiveSample
             Instance = this;
             var home = FindAnyObjectByType<Base>();
             if (home) _center = new Vector3(home.transform.position.x, 0, home.transform.position.z);
+            Salvage = new ImpactSalvage(this);
+            Salvage.Restore(_state.salvage = new ImpactSalvageState());
             _resourceMask = 1 << ProceduralNodeFactory.ResolveResourceLayer();
         }
 
@@ -111,7 +115,9 @@ namespace ProgressiveSample
         private void Update()
         {
             var player = PlayerSuck.LocalInstance;
-            if (!Open || !player) return;
+            if (!Open) return;
+            Salvage.Tick(player);
+            if (!player) return;
             _art?.Animate(player.transform.position, _state.resonators, _state.seals,
                 (float)(_state.meteoriteDelivered / MeteoriteDeliveryGoal));
             if (AcceptsMatter && Time.time >= _nextUnload && IsReceiverNear(player.transform.position))
@@ -337,7 +343,7 @@ namespace ProgressiveSample
 
         public bool IsLandmarkArea(Vector3 position, float padding = 0)
         {
-            if (ForestArtStyle.Detailed && FlatDistance(position, ImpactSurveyPosition) < 4.3f + padding) return true;
+            if (Salvage != null && Salvage.IsWorksite(position, padding)) return true;
             if (FlatDistance(position, RegulatorPosition) < 5.2f + padding ||
                 FlatDistance(position, ReactorPosition) < 11.5f + padding) return true;
             for (int i = 0; i < ResonatorCount; i++)
@@ -422,10 +428,16 @@ namespace ProgressiveSample
                 bool deliver = player.currentCapacity >= player.maxCapacity || (!DrillMaterialsReady &&
                     player.GetCarriedUnits(ResourceType.Meteorite) >= MeteoriteDeliveryGoal - _state.meteoriteDelivered);
                 bool inField = BiomeRingCatalog.GetAtDistance(FlatDistance(from, _center)).ResourceType == ResourceType.Meteorite;
+                if (inField && Salvage.InYard(from) && (Salvage.Hook >= 0 || !deliver))
+                {
+                    var work = TitaniumPlateRoute.Current(from);
+                    return new MissionObjective(5, work.Title, work.Story, work.Action, work.Landmark, work.Position,
+                        budgetAndShipment, work.Progress);
+                }
                 Vector3 target = deliver ? _center : inField ? FindOre(from, _center + Quaternion.AngleAxis(1.7f, Vector3.up) * (from - _center), ResourceType.Meteorite) : entry;
                 return new MissionObjective(5, "Pietre căzute din cer", "Atelierul pregătește burghiul pentru Miez. Fiecare fragment de meteorit livrat prin tocător sau releu contează pentru comandă și poate fi vândut.",
                     deliver ? "Livrează la un releu sau revino cu [H] la tocător." : FlatDistance(from, _center) <= 9f ?
-                    "Pleacă de la bază cu [5] și extrage meteorit." : "Extrage meteorit și du-l la tocător cu [H].",
+                    "Pleacă cu [5] spre troliul din crater." : "Extrage meteorit sau caută troliul pe fișa plăcii.",
                     deliver ? "Tocătorul din poiană" : "Câmpul de meteoriți", target, budgetAndShipment,
                     DrillMaterialsReady ? budgetStep : MeteoriteProgress, availableAtWorkshop: !deliver && FlatDistance(from, _center) <= 9f);
             }
@@ -538,6 +550,7 @@ namespace ProgressiveSample
 
         private void RefreshLandmark()
         {
+            Salvage?.SetOpen(Open);
             _art?.Refresh(Open, _state.regulatorInstalled, _state.resonators, _state.seals == ResonatorCount);
             _art?.RefreshSeed(FragmentHome, Won);
             _art?.RefreshSeals(_state.seals, Open && _state.resonators == ResonatorCount);
@@ -567,6 +580,7 @@ namespace ProgressiveSample
         public void RestoreState(CoreExpeditionState state)
         {
             _state = state ?? new CoreExpeditionState();
+            Salvage?.Restore(_state.salvage ??= new ImpactSalvageState());
             _state.meteoriteDelivered = double.IsFinite(_state.meteoriteDelivered)
                 ? Math.Clamp(_state.meteoriteDelivered, 0, MeteoriteDeliveryGoal) : 0;
             _state.matter = double.IsFinite(_state.matter) ? Math.Max(0, _state.matter) : 0;

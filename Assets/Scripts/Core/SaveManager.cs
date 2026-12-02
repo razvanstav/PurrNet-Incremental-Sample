@@ -413,6 +413,8 @@ namespace ProgressiveSample
                     SettleDeferredDeliveries();
                     double offlineSeconds = ProcessOfflineProgress(data.lastSaveUnixSeconds);
                     if (data.version >= 7) EconomyManager.Instance.AdvanceCrystalIndustry(offlineSeconds);
+                    if (CoreExpedition.Instance && CoreExpedition.Instance.Open)
+                        CoreExpedition.Instance.Salvage.Advance(offlineSeconds);
                     // Grandfather completed chapters only after simulating the equipment held on the old version.
                     if (data.version < 6 && expedition != null && expedition.CopperUnlocked && !expedition.LoggingCampBuilt)
                     {

@@ -15,20 +15,22 @@ namespace ProgressiveSample
             public TMP_Text Recipe, Stock, Destination, Action, Progress, Bearing;
         }
 
-        private MaterialPage _coilPage, _ingotPage, _capacitorPage, _openPage;
-        private Button _journalCoilLink, _journalIngotLink, _journalCapacitorLink;
+        private MaterialPage _coilPage, _ingotPage, _capacitorPage, _platePage, _openPage;
+        private Button _journalCoilLink, _journalIngotLink, _journalCapacitorLink, _journalPlateLink;
         private bool _returnToOpenJournal, _returnAtlas, _returnSide;
         private int _returnRing, _materialStop;
 
         public void ShowCopperCoil() => ShowMaterial(ResourceType.Copper);
         public void ShowGoldIngot() => ShowMaterial(ResourceType.Gold);
         public void ShowPhotonicCapacitor() => ShowMaterial(ResourceType.Crystal);
+        public void ShowTitaniumPlate() => ShowMaterial(ResourceType.Meteorite);
 
         private static bool MaterialUnlocked(ResourceType material) => material switch
         {
             ResourceType.Copper => ForestExpedition.Instance && ForestExpedition.Instance.CopperUnlocked,
             ResourceType.Gold => GoldExpedition.Instance && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked,
             ResourceType.Crystal => CrystalExpedition.Instance && GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked,
+            ResourceType.Meteorite => CoreExpedition.Instance && CoreExpedition.Instance.Open,
             _ => false
         };
 
@@ -47,6 +49,7 @@ namespace ProgressiveSample
         {
             var (name, caption, width) = material switch
             {
+                ResourceType.Meteorite => ("Fișa plăcii de titan", "Placă de titan ›", 153f),
                 ResourceType.Crystal => ("Fișa condensatorului", "Condensator ›", 146f),
                 ResourceType.Gold => ("Fișa lingoului", "Lingou ›", 102f),
                 _ => ("Fișa bobinei", "Bobină ›", 102f)
@@ -66,6 +69,7 @@ namespace ProgressiveSample
         {
             var (name, icon) = material switch
             {
+                ResourceType.Meteorite => ("Placă laminată", typeof(TitaniumPlateIcon)),
                 ResourceType.Crystal => ("Celulă fotonică", typeof(PhotonicCapacitorIcon)),
                 ResourceType.Gold => ("Lingou ștanțat", typeof(GoldIngotIcon)),
                 _ => ("Bobină de sârmă", typeof(CopperCoilIcon))
@@ -80,6 +84,7 @@ namespace ProgressiveSample
             var page = new MaterialPage { Material = material };
             var (name, workshop, part, labels) = material switch
             {
+                ResourceType.Meteorite => ("Fișa plăcii de titan", "Atelierul craterului", "Placă de titan orbital", new[] { "Blocuri", "Laminor", "Troliu", "Cuptor" }),
                 ResourceType.Crystal => ("Fișa condensatorului fotonic", "Atelierul fotonic", "Condensator fotonic", new[] { "Fațete", "Încărcare", "Turn" }),
                 ResourceType.Gold => ("Fișa lingoului de aur", "Atelierul aurifer", "Lingou de aur", new[] { "Zăcământ", "Turnătorie", "Conductor" }),
                 _ => ("Fișa bobinei de cupru", "Atelierul de cupru", "Bobină de cupru", new[] { "Filon", "Producție", "Circuit", "Pană" })
@@ -134,6 +139,7 @@ namespace ProgressiveSample
             _coilPage.Root.SetActive(page == _coilPage);
             _ingotPage.Root.SetActive(page == _ingotPage);
             _capacitorPage.Root.SetActive(page == _capacitorPage);
+            _platePage.Root.SetActive(page == _platePage);
             _journalPanel.SetActive(page == null);
             _mapKeyLabel.text = page == null ? "Misiune" : "Reper";
         }
@@ -143,7 +149,30 @@ namespace ProgressiveSample
             var page = _openPage;
             var econ = EconomyManager.Instance;
             MissionObjective mission;
-            if (page == _capacitorPage)
+            if (page == _platePage)
+            {
+                bool trade = ResearchManager.AlloyRefineryLevel > 0;
+                var furnace = page.Stops[(int)TitaniumStop.Furnace];
+                if (furnace.gameObject.activeSelf != trade)
+                {
+                    furnace.gameObject.SetActive(trade);
+                    int count = trade ? 4 : 3;
+                    float width = 428f / count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var rect = (RectTransform)page.Stops[i].transform;
+                        rect.anchoredPosition = new Vector2(16f + i * width, -225f);
+                        rect.sizeDelta = new Vector2(width - 5f, 43f);
+                    }
+                }
+                if (!trade && _materialStop == (int)TitaniumStop.Furnace) _materialStop = (int)TitaniumStop.Mill;
+                mission = TitaniumPlateRoute.Read((TitaniumStop)_materialStop, player.transform.position);
+                var yard = CoreExpedition.Instance.Salvage;
+                page.Recipe.text = $"{AlloyRefineryController.MeteoritePerPlate} meteorit / placă";
+                page.Stock.text = $"În stoc · {ImpactSalvage.PlateCount(yard.Plates)}";
+                page.Stops[(int)TitaniumStop.Winch].GetComponentInChildren<TMP_Text>().text = yard.Equipped ? "Expediere" : "Troliu";
+            }
+            else if (page == _capacitorPage)
             {
                 mission = CrystalCapacitorRoute.Read((CapacitorStop)_materialStop, player);
                 page.Recipe.text = $"{EconomyManager.CrystalPerCapacitor} cristale / piesă";
@@ -192,6 +221,11 @@ namespace ProgressiveSample
             bool pair = page == _capacitorPage && _materialStop != (int)CapacitorStop.Facets &&
                 CrystalExpedition.Instance.InstalledTowers < CrystalExpedition.TowerCount;
             var other = pair ? CrystalCapacitorRoute.Read(_materialStop == (int)CapacitorStop.Charge ? CapacitorStop.Tower : CapacitorStop.Charge, player) : default;
+            if (page == _platePage && (_materialStop == (int)TitaniumStop.Mill || _materialStop == (int)TitaniumStop.Winch))
+            {
+                pair = true;
+                other = TitaniumPlateRoute.Read(_materialStop == (int)TitaniumStop.Mill ? TitaniumStop.Winch : TitaniumStop.Mill, from);
+            }
             Draw(player.transform, origin, Plane(from) - origin, Plane(mission.Position) - origin, mission, other, pair, mission.Ring, frameBoth: pair);
         }
     }

@@ -24,7 +24,7 @@ Arată-i **I** pentru marfă, **B** pentru o îmbunătățire și **K → Traseu
 
 **B / Tab** — magazin, inclusiv din teren. Lângă tocător îl poți deschide și cu **E**. În magazin, alege categoria cu o cifră, apoi apasă cifra piesei pentru a cumpăra un nivel. **0 / Backspace** te duce înapoi la categorii. **R** — laborator, franciză și ascensiune. În laborator, **1–8** cumpără cercetarea afișată. **O** — setări. **F** — comută supraturarea tocătorului. **F5** — salvare manuală.
 
-**T** pornește gaterul. **G** montează sau mută un releu. În Cupru, Aur sau Cristal, **Shift + G** alege releul de câmp. La releul carierei, **J** montează un modul pentru forjă. **V** făurește o pană lângă forja de cupru, pornește detectorul în Aur și aprinde o fațetă în Cristal.
+**T** pornește gaterul. **G** montează sau mută un releu. În Cupru, Aur sau Cristal, **Shift + G** alege releul de câmp. La releul carierei, **J** montează un modul pentru forjă. **V** făurește o pană la forjă, pornește detectorul în Aur, aprinde o fațetă în Cristal și prinde sau lasă cablul în crater.
 
 **H** — întoarcere la bază cu marfa. Lângă tocător, după deschiderea destinației, folosește **2** pentru carieră, **3** pentru aur, **4** pentru cristal, **5** pentru meteorit și **6** pentru Miez. În magazin și laborator, cifrele aparțin meniului deschis.
 
@@ -73,7 +73,11 @@ Lângă un filon, apasă **V** o singură dată. O fațetă trimite o rază spre
 ## V · Centura de impact
 **1.080–1.600 m · Meteorit · T5.** Fragmentele pe care le minezi aici țin evidența aprovizionării spre Miez. Meteoritul auriu cu fascicul de lumină este un eveniment separat.
 
-Strânge și **livrează 15.000 de unități de meteorit** la tocător sau releu. Un teanc comprimat contează integral. Lângă craterul de la intrare, acul observatorului arată progresul și se aprinde un bec la fiecare sfert de comandă. La tocător, meteoritul îți poate aduce și credite pentru burghiu.
+Lângă craterul de la intrare, apasă **V** lângă inelul blocului ușor. Mergi cu **WASD** până se întinde cablul, apoi trage blocul printre rolele laminorului. Poți lăsa blocul cu **V** și îl poți prinde din nou în același loc. La fiecare **4 meteorit**, rolele produc o placă de titan în **4 s**.
+
+La troliu, **V** montează scripetele dublu pentru **1 placă**, apoi tamburul ranforsat pentru **6 plăci**. Poți tracta pe rând blocuri de **4, 8 și 12** unități. După ambele întăriri, **V** la palet vinde plăcile din stoc. Cu **Alt + clic pe Placă de titan** sau **K → Impact → Placă de titan** vezi laminorul, troliul și costul montajului. Dacă ai cercetat cuptorul din poiană, fișa arată și unde se vinde automat aliajul fabricat din siloz.
+
+Pentru burghiu, **livrează 15.000 de unități de meteorit**. Blocurile intrate în laminor și minereul descărcat la tocător sau releu contează integral. Acul observatorului arată progresul, iar la fiecare sfert de comandă se aprinde un bec.
 
 Când ai îndeplinit cota și ai **9.604.000 Cr** disponibili, cumpără **Perforare T6** în **B → Explorator**. Te poți întoarce cu H la tocător și pleca prin portalul 6. Harta păstrează progresul livrărilor. Dacă în salvarea veche ai încheiat comanda de 12.000 de meteorit, ea rămâne îndeplinită. Dacă o aveai în lucru, fiecare unitate livrată contează la noul prag.
 
@@ -231,7 +235,7 @@ Cantitatea este pentru o piesă. Factorul de lângă ea multiplică valoarea bru
 • Lingou Imperial · 6 aur · ×2,25 la vânzare.
 • Condensator Fotonic · 5 cristale · ×2,55 la vânzare.
 • Celulă Supraîncărcată · 9 cristale · ×2,80.
-• Placă Titan Orbital · 4 meteorit · ×3,10.
+• Placă Titan Orbital · 4 meteorit · ×3,10 la vânzare. Laminorul craterului păstrează plăcile pentru troliu și expediere.
 • Nucleu Singularitate · 3 materie de Miez · ×3,60.
 
 ## Cercetare 1–4

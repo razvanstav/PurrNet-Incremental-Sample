@@ -15,7 +15,7 @@ namespace ProgressiveSample
         private TMP_Text _marketBoardText;
         private GameObject _controlsHelp;
         private TMP_Text _siloHeaderText;
-        private Button _coilLink, _ingotLink, _capacitorLink;
+        private Button _coilLink, _ingotLink, _capacitorLink, _plateLink;
         private TMP_Text _siloBreakdownText;
         private ResourceType _fieldResource;
         private RectTransform _stationRect;
@@ -195,6 +195,8 @@ namespace ProgressiveSample
             _ingotLink.gameObject.SetActive(false);
             _capacitorLink = MissionMapUI.CreateMaterialLink(station.transform, 4f, ResourceType.Crystal);
             _capacitorLink.gameObject.SetActive(false);
+            _plateLink = MissionMapUI.CreateMaterialLink(station.transform, 4f, ResourceType.Meteorite);
+            _plateLink.gameObject.SetActive(false);
             var contract = CreatePanel(root.transform, "Contract", topLeft, new Vector2(22f, -169f), new Vector2(346f, 72f));
             _contractRect = contract.GetComponent<RectTransform>();
             BuildFleetHud();
@@ -268,16 +270,19 @@ namespace ProgressiveSample
                  (_currentMission.UsesCopperCoils && _currentMission.Ring == BiomeRingCatalog.GetByResource(_fieldResource).RingNumber));
             bool showIngot = _fieldResource == ResourceType.Gold && CopperExpedition.Instance && CopperExpedition.Instance.GoldUnlocked;
             bool showCapacitor = _fieldResource == ResourceType.Crystal && GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked;
-            if (_coilLink.gameObject.activeSelf != showCoil || _ingotLink.gameObject.activeSelf != showIngot || _capacitorLink.gameObject.activeSelf != showCapacitor)
+            bool showPlate = _fieldResource == ResourceType.Meteorite && CoreExpedition.Instance && CoreExpedition.Instance.Open;
+            if (_coilLink.gameObject.activeSelf != showCoil || _ingotLink.gameObject.activeSelf != showIngot ||
+                _capacitorLink.gameObject.activeSelf != showCapacitor || _plateLink.gameObject.activeSelf != showPlate)
             {
                 _coilLink.gameObject.SetActive(showCoil);
                 _ingotLink.gameObject.SetActive(showIngot);
                 _capacitorLink.gameObject.SetActive(showCapacitor);
-                float partWidth = showIngot ? 107f : showCapacitor ? 151f : 0f;
+                _plateLink.gameObject.SetActive(showPlate);
+                float partWidth = showIngot ? 107f : showCapacitor ? 151f : showPlate ? 158f : 0f;
                 ((RectTransform)_coilLink.transform).anchoredPosition = new Vector2(-10f - partWidth, -4f);
                 var heading = _siloHeaderText.rectTransform;
                 heading.offsetMax = new Vector2(-16f - partWidth - (showCoil ? 102f : 0f), heading.offsetMax.y);
-                _siloHeaderText.enableAutoSizing = showCoil || showIngot || showCapacitor;
+                _siloHeaderText.enableAutoSizing = showCoil || partWidth > 0f;
                 _siloHeaderText.fontSizeMin = 14;
                 _siloHeaderText.fontSizeMax = 20;
             }
@@ -532,6 +537,7 @@ namespace ProgressiveSample
                 ResourceType.Copper when EconomyManager.RoutesToCopperForge(ResourceType.Copper) => $"{AlloyRefineryController.CopperPerCoil} cupru / bobină",
                 ResourceType.Gold when EconomyManager.RoutesToGoldMint(ResourceType.Gold) => $"[V] Detector și sită · {EconomyManager.GoldPerIngot} aur / lingou",
                 ResourceType.Crystal when EconomyManager.RoutesToCapacitorPress(ResourceType.Crystal) => $"[V] Fațete · {EconomyManager.CrystalPerCapacitor} cristale / condensator",
+                ResourceType.Meteorite when CoreExpedition.Instance && CoreExpedition.Instance.Open => "[V] Prinde sau lasă blocul în crater",
                 ResourceType.CoreMatter when CoreExpedition.Instance && CoreExpedition.Instance.AcceptsMatter => "Materie pentru reactor",
                 _ => $"{res.ShortNameRO} ({new BigDouble(res.BaseValueCr).Format()} Cr)"
             };

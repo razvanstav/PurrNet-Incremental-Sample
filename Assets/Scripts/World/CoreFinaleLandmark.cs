@@ -183,9 +183,6 @@ namespace ProgressiveSample
                     detail.Beam(cinder, rim + Vector3.up*.39f, ray * (2.62f + i%3*.14f) + Vector3.up*.09f, .23f);
             }
             detail.Bake(scar, "Buză de bazalt și zgură incandescentă");
-            var fall = Part(scar, "Fragment înfipt în crater", _rock, basalt, new(.02f,.66f,.11f), new(1.43f,2.1f,1.31f)).transform;
-            fall.localRotation = Quaternion.Euler(-14,28,21);
-            Part(scar, "Crustă fierbinte", _crystal, ember, new(-.46f,.94f,-.41f), new(.54f,1.12f,.62f));
             _impactGauge = Group(scar, "Indicatorul comenzii de meteorit");
             _impactGauge.localPosition = new(-1.86f, 0, -1.93f);
             _impactGauge.localRotation = Quaternion.Euler(0, 28, 0);
@@ -207,7 +204,7 @@ namespace ProgressiveSample
             detail.Bake(_impactNeedle, "Ac emailat");
             MachineStatusSign.Register(_impactGauge, new(0, 2f, 0), () =>
                 new MachineStatus("Observator de impact", "Comanda atelierului", expedition.MeteoriteProgress,
-                    expedition.DrillMaterialsReady ? "Lot complet" : "Livrare la tocător sau releu",
+                    expedition.DrillMaterialsReady ? "Lot complet" : "Livrare la laminor, tocător sau releu",
                     WorkshopUI.Honey, (float)(expedition.CaptureState().meteoriteDelivered / CoreExpedition.MeteoriteDeliveryGoal)));
         }
 

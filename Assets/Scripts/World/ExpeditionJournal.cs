@@ -40,7 +40,7 @@ namespace ProgressiveSample
             ("Firul de cupru", "Dincolo de Colos, cuprul strălucește în fisurile calcarului. Din bobinele forjei poți face o pană pentru următorul filon sau poți duce curent prin galerii până la Monolit."),
             ("Aurul din circuit", "Sub cuarțul de lângă cablu s-a strâns pietriș aurifer. Detectorul te duce la el. Din pepitele separate cu sita, turnătoria face contactele celor doi conductori."),
             ("Lumina din cavernă", "În fiecare cristal, o rază caută ieșirea prin trei fațete. Din cioburile eliberate încarci condensatoarele celor trei turnuri. Ultimul turn îndreaptă lumina spre Hidră."),
-            ("Ploaia de fier", "În câmpul de meteoriți, roboțelul își pregătește burghiul pentru ultimul strat de rocă. Dincolo de el se aude Miezul."),
+            ("Ploaia de fier", "În crater au rămas blocuri de fier cu inele de prindere. Trage-le la laminor. Din plăcile de titan întărești troliul, iar meteoritul livrat pregătește burghiul pentru Miez."),
             ("Un drum înapoi", "Lângă tocător a rămas sămânța Colosului. Ca s-o trezești, vei porni reactorul și vei trimite un fragment din Miez acasă, prin releele ridicate pe drum.")
         };
 

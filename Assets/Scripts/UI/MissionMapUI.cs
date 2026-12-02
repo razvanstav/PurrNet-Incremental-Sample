@@ -73,7 +73,8 @@ namespace ProgressiveSample
             if (CoreVictoryUI.BlocksGameInput || !PlayerSuck.LocalInstance) return;
             if (!_overlay) Build();
             if (!_overlay) return;
-            SetMaterialView(material switch { ResourceType.Copper => _coilPage, ResourceType.Gold => _ingotPage, ResourceType.Crystal => _capacitorPage, _ => null });
+            SetMaterialView(material switch { ResourceType.Copper => _coilPage, ResourceType.Gold => _ingotPage,
+                ResourceType.Crystal => _capacitorPage, ResourceType.Meteorite => _platePage, _ => null });
             _selectedRing = 0;
             _atlas = false;
             _side = followField && ExpeditionJournal.TryGetCurrent(out var main) && ExpeditionJournal.TryGetLocalAlternative(main, out _);
@@ -197,9 +198,11 @@ namespace ProgressiveSample
             _coilPage = BuildMaterialPage(win.transform, ResourceType.Copper);
             _ingotPage = BuildMaterialPage(win.transform, ResourceType.Gold);
             _capacitorPage = BuildMaterialPage(win.transform, ResourceType.Crystal);
+            _platePage = BuildMaterialPage(win.transform, ResourceType.Meteorite);
             _journalCoilLink = CreateMaterialLink(right.transform, 16, ResourceType.Copper);
             _journalIngotLink = CreateMaterialLink(right.transform, 16, ResourceType.Gold);
             _journalCapacitorLink = CreateMaterialLink(right.transform, 16, ResourceType.Crystal);
+            _journalPlateLink = CreateMaterialLink(right.transform, 16, ResourceType.Meteorite);
         }
 
         private void CloseGuide()
@@ -239,6 +242,7 @@ namespace ProgressiveSample
                 _journalCoilLink.gameObject.SetActive(false);
                 _journalIngotLink.gameObject.SetActive(false);
                 _journalCapacitorLink.gameObject.SetActive(false);
+                _journalPlateLink.gameObject.SetActive(false);
                 _title.text = "Se caută semnalul atelierului…";
                 _actionPanel.SetActive(false);
                 _sideButton.gameObject.SetActive(false);
@@ -261,10 +265,12 @@ namespace ProgressiveSample
             _journalIngotLink.gameObject.SetActive(showIngot);
             bool showCapacitor = ring == 4 && GoldExpedition.Instance && GoldExpedition.Instance.CrystalUnlocked;
             _journalCapacitorLink.gameObject.SetActive(showCapacitor);
-            ((RectTransform)_journalCoilLink.transform).anchoredPosition = new Vector2(showIngot ? -118f : showCapacitor ? -162f : -10f, -16f);
+            bool showPlate = ring == 5 && MaterialUnlocked(ResourceType.Meteorite);
+            _journalPlateLink.gameObject.SetActive(showPlate);
+            ((RectTransform)_journalCoilLink.transform).anchoredPosition = new Vector2(showIngot ? -118f : showCapacitor ? -162f : showPlate ? -169f : -10f, -16f);
             _chapter.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
-                showCoil && showIngot ? 205f : showCoil && showCapacitor ? 164f : showCapacitor ? 271f : 325f);
-            _materialPortrait.enabled = !showCoil && !showIngot && !showCapacitor;
+                showCoil && showIngot ? 205f : showCoil && (showCapacitor || showPlate) ? 157f : showCapacitor || showPlate ? 264f : 325f);
+            _materialPortrait.enabled = !showCoil && !showIngot && !showCapacitor && !showPlate;
             _materialPortrait.uvRect = WorkshopUI.SpecimenTile(BiomeRingCatalog.GetByIndex(ring - 1).ResourceType);
             int unlocked = ExpeditionJournal.UnlockedRing;
             bool won = CoreExpedition.Instance && CoreExpedition.Instance.Won;
@@ -356,8 +362,15 @@ namespace ProgressiveSample
             if (!_atlas)
             {
                 var end = mission.HasTarget ? target : position;
-                var low = Vector2.Min(position, end);
-                var high = Vector2.Max(position, end);
+                var focus = position;
+                if (_openPage == _platePage && frameBoth && other.HasTarget)
+                {
+                    // The mill and winch are neighbours. Keep both legible when the journal opens far from the crater.
+                    var yard = (end + otherTarget) * .5f;
+                    focus = yard + Vector2.ClampMagnitude(position - yard, 32f);
+                }
+                var low = Vector2.Min(focus, end);
+                var high = Vector2.Max(focus, end);
                 if (frameBoth && other.HasTarget)
                 {
                     low = Vector2.Min(low, otherTarget);
